@@ -242,6 +242,7 @@ const Game = {
     if (Recorder.current) Recorder.current.pauses++;
     Recorder.event('pause', { reason });
     $('pause-reason').textContent = TEXT.pauseReason[reason] || '';
+    Horror.onPause();
     $('scr-pause').classList.add('is-active');
     $('btn-pause').classList.remove('is-visible');
     HUD.setRecording(false);
@@ -260,6 +261,7 @@ const Game = {
     Game.lastTs = now();
     const st = STAGES[Game.stage];
     if (st.onResume) st.onResume();
+    Horror.onResume();
   },
 
   // 中断画面からの離脱（やり直し・タイトルへ）
@@ -290,6 +292,9 @@ const Game = {
     FX.reset();
     Game.paused = false;
     Game.calibrating = false;
+    Game.cancelFakeEnd();
+    CamFX.discardFace();       // v3：驚いた顔の画像はタイトルに戻ると破棄する
+    $('survey-note').hidden = true;
     Sensors.baseline = null;   // キャリブレーションはタイトルへ戻るまで保持
     Game.go('title');
   },
@@ -309,6 +314,63 @@ const Game = {
     Recorder.saved = false;
     Game.go('result');
     Recorder.drawTimeline($('result-timeline'));
+    Game.scheduleFakeEnd();
+  },
+
+  /* ---------- v3：偽の終了（リザルトが乱れ、ECHO が数秒だけ戻る。全被験者で固定） ---------- */
+  fakeTimers: [],
+
+  cancelFakeEnd() {
+    Game.fakeTimers.forEach(clearTimeout);
+    Game.fakeTimers = [];
+    $('fake-end').classList.remove('is-on', 'show-face');
+    $('scr-result').classList.remove('result-glitch');
+  },
+
+  scheduleFakeEnd() {
+    Game.cancelFakeEnd();
+    const at = (ms, fn) => Game.fakeTimers.push(setTimeout(() => { if (Game.state === 'result') fn(); }, ms));
+    at(2500, () => {
+      $('scr-result').classList.add('result-glitch');
+      Sound.resume();
+      Sound.noiseBurst(0.25, 0.2);
+    });
+    at(3100, () => {
+      const hasFace = CamFX.hasFace();
+      $('fake-end').classList.add('is-on');
+      Audio3D.whisper(0, 1.8, 0.16);
+      VoiceEcho.setLevel(0.5);
+      $('fake-face-text').textContent = hasFace
+        ? 'これが、あなたが怖がった顔です。'
+        : 'あなたは、一度も怖がりませんでした。……本当に？';
+      if (hasFace) {
+        const ctx = $('fake-face').getContext('2d');
+        ctx.clearRect(0, 0, 320, 240);
+        ctx.drawImage(CamFX.face, 0, 0);
+      }
+      $('fake-face').hidden = !hasFace;
+      Recorder.event('fake_end', { face: hasFace, faceStage: hasFace ? CamFX.faceMeta.stage : null, faceT: hasFace ? CamFX.faceMeta.t : null });
+    });
+    at(5300, () => { $('fake-end').classList.add('show-face'); Audio3D.thump(Sound.ctx ? Sound.ctx.currentTime : 0, 0.35); });
+    at(9300, () => {
+      $('fake-end').classList.remove('is-on', 'show-face');
+      $('scr-result').classList.remove('result-glitch');
+      VoiceEcho.setLevel(0);
+    });
+  },
+
+  // v3：アンケートを開く（CSV・JSON を自動保存 → フォームを新しいタブで開く）
+  openSurvey() {
+    // 自動入力できないときは、フォームのタブに移る前に（このページにフォーカスがあるうちに）ID をコピーする
+    if (!CONFIG.survey.idEntry) Game.copyId();
+    const prefilled = Recorder.openSurvey();
+    const note = $('survey-note');
+    if (prefilled) {
+      note.textContent = 'データを保存し、アンケートを新しいタブで開きました（被験者 ID は入力済みです）。';
+    } else {
+      note.innerHTML = `データを保存し、アンケートを新しいタブで開きました。<br>最初の質問に、被験者 ID <b>${escapeHtml(Recorder.subjectId)}</b> を貼り付けてください（コピー済み。貼り付けられない場合は、この ID を入力してください）。`;
+    }
+    note.hidden = false;
   },
 
   statRows() {
@@ -361,6 +423,13 @@ const Game = {
       const peak = `最大 動き ${Math.round((s2.scarePeakM || 0) * 100)}%／音 ${Math.round((s2.scarePeakV || 0) * 100)}%`;
       html += `<tr><td>TEST 02 ジャンプスケア反応</td><td colspan="4" style="text-align:left">${escapeHtml(lat + '（' + peak + '）')}</td></tr>`;
     }
+    const s3 = sum.stages[3];
+    if (s3 && (s3.shoutSuccess != null || s3.coverThreat != null)) {
+      const sh = s3.shoutSuccess == null ? '—' : `${s3.shoutSuccess ? '成功' : '失敗'}（最大 ${s3.shoutPeakDbRel != null ? fmtDb(s3.shoutPeakDbRel) : '—'}）`;
+      const ct = { covered: '回避', failed: '失敗', skipped: 'なし（カメラなし）', cancelled: '中止' }[s3.coverThreat] || '—';
+      html += `<tr><td>TEST 03 叫び／カメラ塞ぎの脅威／罠</td><td colspan="4" style="text-align:left">${escapeHtml(sh + '／' + ct + '／' + s3.traps + ' 回')}</td></tr>`;
+    }
+    html += `<tr><td>カメラを塞いでいた合計時間</td><td colspan="4" style="text-align:left">${escapeHtml(fmtMs(sum.total.coverMs || 0))}</td></tr>`;
     if (s2 && (s2.breathOkRate != null || s2.betrayal != null)) {
       const br = s2.breathOkRate != null ? `${Math.round(s2.breathOkRate * 100)} %` : '—';
       const bt = s2.betrayal ? '発生（静止を維持）' : (s2.betrayal === false ? 'なし' : '—');
@@ -425,6 +494,7 @@ const Game = {
     on('btn-save-csv', () => Recorder.download(`${Recorder.subjectId}_timeseries.csv`, Recorder.toCSV(), 'text/csv;charset=utf-8'));
     on('btn-save-json', () => Recorder.download(`${Recorder.subjectId}_profile.json`, Recorder.toJSON(), 'application/json'));
     on('btn-result-title', () => Game.toTitle());
+    on('btn-survey', () => Game.openSurvey());
     on('btn-unsaved-stay', () => $('modal-unsaved').classList.remove('is-active'));
     on('btn-unsaved-leave', () => Game.toTitle(true));
 

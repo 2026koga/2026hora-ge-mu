@@ -68,6 +68,7 @@ const Assets = {
     document.querySelectorAll('.s2-entity').forEach(img => { img.src = Assets.urls.entity; });
     $('go-entity').src = Assets.urls.entity;
     CamFX.setEntity(Assets.urls.entity);
+    $('s3-threat-entity').src = Assets.urls.entity;
     if (Assets.urls.error) $('s3-bg').style.backgroundImage = `url("${Assets.urls.error}")`;
 
     // 画面背景（読み込みに失敗した画像は使わず、従来の見た目のままにする）
@@ -213,6 +214,7 @@ const Sound = {
     o1.connect(lp); o2.connect(lp);
     lp.connect(Sound.droneGain).connect(Sound.master);
     o1.start(); o2.start();
+    Sound.loadSamples();
   },
 
   resume() {
@@ -248,6 +250,42 @@ const Sound = {
     src.connect(g).connect(Sound.master);
     src.start(t);
     src.stop(t + dur + 0.05);
+  },
+
+  // v3：効果音ファイルの読み込み（無い・読めない場合は null のまま → 合成音で代用）
+  samples: {},
+  loadSamples() {
+    if (!Sound.ctx || Sound.samplesLoading) return;
+    Sound.samplesLoading = true;
+    Object.entries(CONFIG.sfxFiles).forEach(([key, url]) => {
+      Sound.samples[key] = null;
+      fetch(url)
+        .then(r => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(r.status))))
+        .then(ab => Sound.ctx.decodeAudioData(ab))
+        .then(buf => { Sound.samples[key] = buf; })
+        .catch(() => { console.info('[ECHO] 効果音ファイルが無いため合成音を使います: ' + url); });
+    });
+  },
+
+  // 読み込んだ効果音を鳴らす。ファイルが無ければ false を返す（呼び出し側で合成音にする）
+  playSample(key, { pan = 0, vol = 0.3, when = 0, rate = 1 } = {}) {
+    const buf = Sound.samples[key];
+    if (!buf || !Sound.ctx || Sound.ctx.state !== 'running') return false;
+    const ctx = Sound.ctx, t = ctx.currentTime + when;
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.playbackRate.value = rate;
+    const g = ctx.createGain();
+    g.gain.value = Math.min(vol, 0.6);
+    let node = src.connect(g);
+    if (ctx.createStereoPanner) {
+      const p = ctx.createStereoPanner();
+      p.pan.value = clamp(pan, -1, 1);
+      node = node.connect(p);
+    }
+    node.connect(Sound.master);
+    src.start(t);
+    return true;
   },
 
   setHighFreq(level, tc = 0.08) {
@@ -292,6 +330,8 @@ const Sensors = {
   M: 0,
   // v2：中央（本人）と端（背景）の動き
   rawMc: 0, rawMe: 0, emaMc: 0, emaMe: 0, Mc: 0, Me: 0,
+  // v3：映像の平均の明るさと、カメラを手で塞いでいるか
+  luma: 0, lumaRef: 0, covered: false, coverCand: 0,
   dBInst: -100,
   dB: -100,
   V: 0,
@@ -354,6 +394,7 @@ const Sensors = {
     }
     if (Sensors.hasMic && Sensors.actx) {
       const src = Sensors.actx.createMediaStreamSource(new MediaStream(at));
+      Sensors.micSource = src;   // v3：声の遅延エコーで使う
       const an = Sensors.actx.createAnalyser();
       an.fftSize = CONFIG.mic.fftSize;
       an.smoothingTimeConstant = 0;
@@ -366,6 +407,33 @@ const Sensors = {
       Sensors.timeBuf = new Float32Array(an.fftSize);
     }
     Sensors.ready = true;
+  },
+
+  updateCover(d, t) {
+    const H = CONFIG.horror;
+    let sum = 0;
+    for (let p = 0; p < d.length; p += 4) sum += 0.299 * d[p] + 0.587 * d[p + 1] + 0.114 * d[p + 2];
+    const luma = sum / (d.length / 4);
+    Sensors.luma = luma;
+    const ref = (Sensors.baseline && Sensors.baseline.luma) || Sensors.lumaRef || luma;
+    const dark = luma < Math.max(H.coverMinLuma, ref * H.coverRatio);
+    if (!Sensors.covered && !dark) Sensors.lumaRef = Sensors.lumaRef ? ema(Sensors.lumaRef, luma, 0.02) : luma;
+    if (dark && !Sensors.covered) {
+      if (!Sensors.coverCand) Sensors.coverCand = t;
+      if (t - Sensors.coverCand >= H.coverHoldMs) {
+        Sensors.covered = true;
+        Sensors.coverCand = 0;
+        Sensors.suppressMotion(400);     // 塞いだ瞬間の明るさの変化を「動き」と数えない
+      }
+    } else if (!dark) {
+      Sensors.coverCand = 0;
+      if (Sensors.covered) {
+        Sensors.covered = false;
+        Sensors.suppressMotion(400);     // 手を離した瞬間も同様
+      }
+    }
+    const cal = Sensors.calib;
+    if (cal && !cal.done && t - cal.start >= CONFIG.calibration.discardMs) cal.luma.push(luma);
   },
 
   stop() {
@@ -394,10 +462,16 @@ const Sensors = {
   analyzeMotion(t) {
     const v = Sensors.video;
     if (!v || v.readyState < 2) return;
-    if (t < Sensors.suppressUntil) { Sensors.hasPrev = false; return; }
     const C = CONFIG.camera, W = C.analysisW, H = C.analysisH;
     Sensors.cctx.drawImage(v, 0, 0, W, H);
     const d = Sensors.cctx.getImageData(0, 0, W, H).data;
+    // v3：平均の明るさから「カメラを手で塞いだ」を判定する
+    Sensors.updateCover(d, t);
+    if (t < Sensors.suppressUntil || Sensors.covered) {
+      Sensors.hasPrev = false;
+      if (Sensors.covered) { Sensors.M = 0; Sensors.Mc = 0; Sensors.Me = 0; Sensors.rawMotion = 0; }
+      return;
+    }
     const x0 = Math.floor(W * C.roi.left), x1 = Math.ceil(W * C.roi.right);
     const y0 = Math.floor(H * C.roi.top), y1 = Math.ceil(H * C.roi.bottom);
     const prev = Sensors.prevLuma, thr = C.pixelDiffThreshold, hadPrev = Sensors.hasPrev;
@@ -494,7 +568,7 @@ const Sensors = {
 
   startCalibration() {
     Sensors.baseline = null;
-    Sensors.calib = { start: now(), m: [], mc: [], me: [], db: [], done: false };
+    Sensors.calib = { start: now(), m: [], mc: [], me: [], db: [], luma: [], done: false };
   },
 
   finishCalibration() {
@@ -522,6 +596,7 @@ const Sensors = {
       muM: +muM.toFixed(5), sigmaM: +sigmaM.toFixed(5), dB0: +dB0.toFixed(2),
       unstable, motionSamples: c.m.length, audioSamples: c.db.length,
       muMc: +muMc.toFixed(5), sigmaMc: +sigmaMc.toFixed(5), muMe: +muMe.toFixed(5), sigmaMe: +sigmaMe.toFixed(5),
+      luma: c.luma.length ? +mean(c.luma).toFixed(1) : null,
       calibratedAt: new Date().toISOString()
     };
     return Sensors.baseline;
@@ -548,6 +623,8 @@ const Recorder = {
     Recorder.current = null;
     Recorder.flags = { sensorMissing: null, unstableEnv: false };
     Recorder.saved = false;
+    Recorder.surveySaved = false;
+    if (typeof CamFX !== 'undefined') CamFX.discardFace();   // v3：驚いた顔の画像を破棄
   },
 
   newSubjectId() {
@@ -562,7 +639,7 @@ const Recorder = {
   beginStage(n, attempt) {
     const prev = Recorder.stages[n];
     const history = prev ? [...prev.history, { attempt: prev.attempt, outcome: prev.outcome, metrics: Recorder.stageMetrics(n) }] : [];
-    Recorder.stages[n] = { n, attempt, outcome: 'playing', timeMs: 0, samples: [], events: [], pauses: 0, pausedMs: 0, history };
+    Recorder.stages[n] = { n, attempt, outcome: 'playing', timeMs: 0, samples: [], events: [], pauses: 0, pausedMs: 0, coverMs: 0, history };
     Recorder.current = Recorder.stages[n];
   },
 
@@ -580,7 +657,10 @@ const Recorder = {
       anomaly: Math.round(anomaly),
       // v2 で追加（v1 の項目はそのまま）
       Mc: +Sensors.Mc.toFixed(4),
-      Me: +Sensors.Me.toFixed(4)
+      Me: +Sensors.Me.toFixed(4),
+      // v3 で追加
+      covered: Sensors.covered ? 1 : 0,
+      luma: Math.round(Sensors.luma)
     });
   },
 
@@ -635,8 +715,20 @@ const Recorder = {
       spikesAudio: spikes.filter(e => e.kind === 'audio').length,
       stillRate: S.length ? still / S.length : 0,
       pauses: st.pauses,
-      pausedMs: Math.round(st.pausedMs)
+      pausedMs: Math.round(st.pausedMs),
+      coverMs: Math.round(st.coverMs || 0)      // v3：カメラを塞いでいた合計時間
     };
+    if (n === 3) {
+      // v3：最終認証（叫び）・カメラ塞ぎの脅威・罠の窓
+      const sh = st.events.filter(e => e.type === 'shout_result').pop();
+      res.shoutPeakDbRel = sh ? sh.peakDbRel : null;
+      res.shoutPeakV = sh ? sh.peakV : null;
+      res.shoutSuccess = sh ? sh.success : null;
+      res.shoutTimeMs = sh ? sh.timeMs : null;
+      const ct = st.events.filter(e => e.type === 'cover_threat_result').pop();
+      res.coverThreat = ct ? ct.result : null;
+      res.traps = st.events.filter(e => e.type === 'trap_triggered' && e.idx >= 0).length;
+    }
     if (n === 2) {
       // v2：ジャンプスケアへの反応・息止め・裏切り演出
       const js = st.events.filter(e => e.type === 'jumpscare_reaction').pop();
@@ -683,7 +775,8 @@ const Recorder = {
       stillRate: w('stillRate'),
       attempts: list.reduce((a, m) => a + m.attempt, 0),
       pauses: list.reduce((a, m) => a + m.pauses, 0),
-      samples: totalSamples
+      samples: totalSamples,
+      coverMs: list.reduce((a, m) => a + (m.coverMs || 0), 0)
     };
     return { stages, total };
   },
@@ -719,12 +812,12 @@ const Recorder = {
 
   toCSV() {
     // v1 の列はそのままの順番で残し、v2 の列は末尾に追加する
-    const rows = ['subject_id,stage,attempt,t_ms,raw_motion,M,dB,dB_rel,V,anomaly,M_center,M_edge,version'];
+    const rows = ['subject_id,stage,attempt,t_ms,raw_motion,M,dB,dB_rel,V,anomaly,M_center,M_edge,version,covered,luma'];
     [1, 2, 3].forEach(n => {
       const st = Recorder.stages[n];
       if (!st) return;
       st.samples.forEach(s => {
-        rows.push([Recorder.subjectId, n, st.attempt, s.t, s.raw, s.M, s.dB, s.dBRel, s.V, s.anomaly, s.Mc, s.Me, CONFIG.version].join(','));
+        rows.push([Recorder.subjectId, n, st.attempt, s.t, s.raw, s.M, s.dB, s.dBRel, s.V, s.anomaly, s.Mc, s.Me, CONFIG.version, s.covered, s.luma].join(','));
       });
     });
     return '﻿' + rows.join('\r\n');
@@ -735,7 +828,7 @@ const Recorder = {
     const stages = {};
     [1, 2, 3].forEach(n => {
       const st = Recorder.stages[n];
-      if (st) stages[n] = { attempt: st.attempt, outcome: st.outcome, timeMs: st.timeMs, pauses: st.pauses, pausedMs: Math.round(st.pausedMs), history: st.history };
+      if (st) stages[n] = { attempt: st.attempt, outcome: st.outcome, timeMs: st.timeMs, pauses: st.pauses, pausedMs: Math.round(st.pausedMs), coverMs: Math.round(st.coverMs || 0), history: st.history };
     });
     return JSON.stringify({
       subjectId: Recorder.subjectId,
@@ -758,6 +851,26 @@ const Recorder = {
       events: Recorder.events,
       config: CONFIG
     }, null, 2);
+  },
+
+  // v3：アンケートを開く（先に CSV と JSON を自動保存し、被験者 ID を自動入力する）
+  // ※ポップアップを止められないよう、必ずボタンのクリックから同期的に呼ぶ
+  openSurvey() {
+    const S = CONFIG.survey;
+    Recorder.event('survey_open', { prefilled: !!S.idEntry, autoSaved: S.autoSave && !Recorder.surveySaved });
+    if (S.autoSave && !Recorder.surveySaved) {
+      Recorder.download(`${Recorder.subjectId}_timeseries.csv`, Recorder.toCSV(), 'text/csv;charset=utf-8');
+      Recorder.download(`${Recorder.subjectId}_profile.json`, Recorder.toJSON(), 'application/json');
+      Recorder.surveySaved = true;
+    }
+    const url = new URL(S.formUrl);
+    if (S.idEntry) {
+      url.searchParams.set('usp', 'pp_url');
+      url.searchParams.set(S.idEntry, Recorder.subjectId);
+      if (S.versionEntry) url.searchParams.set(S.versionEntry, CONFIG.version);
+    }
+    window.open(url.toString(), '_blank', 'noopener');
+    return !!S.idEntry;
   },
 
   download(name, text, mime) {

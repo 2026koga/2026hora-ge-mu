@@ -72,6 +72,11 @@ const Stage1 = {
     $('s1-timer-fill').style.width = '100%';
     $('flash-layer').classList.remove('is-on');
     Stage1.showFigure();
+    // v3：後半の問から、自分の声が遅れて返ってくる
+    if (i + 1 === C.echoFromQ) {
+      VoiceEcho.setLevel(C.echoGain);
+      Recorder.event('echo_on', { q: i + 1 });
+    }
   },
 
   showFigure() {
@@ -87,7 +92,7 @@ const Stage1 = {
     $('s1-figure').classList.add('is-off');
     $('s1-cam').classList.add('is-on');
     const behind = q.kind === 'behind' && Stage1.alone === 'はい';
-    CamFX.attach($('s1-cam'), { entity: behind ? 0.001 : false, entityX: 0.55, label: behind ? 'SUBJECT FEED — 2 ENTITIES' : 'SUBJECT FEED' });
+    CamFX.attach($('s1-cam'), { entity: behind ? 0.001 : false, entityX: 0.55, delay: !!q.delay, label: behind ? 'SUBJECT FEED — 2 ENTITIES' : 'SUBJECT FEED' });
     FX.tear();
     Sound.noiseBurst(0.08, 0.12);
     if (q.swapText) {
@@ -96,7 +101,7 @@ const Stage1 = {
       Stage1.shown = 0;
       $('s1-question').classList.add('typewriter');
     }
-    Recorder.event('camera_swap', { q: Stage1.idx + 1, kind: q.kind, alone: Stage1.alone, entity: behind });
+    Recorder.event('camera_swap', { q: Stage1.idx + 1, kind: q.kind, alone: Stage1.alone, entity: behind, delayed: !!q.delay });
   },
 
   typewrite() {
@@ -293,6 +298,7 @@ const Stage1 = {
   end() {
     Stage1.phase = 'done';
     $('flash-layer').classList.remove('is-on');
+    VoiceEcho.setLevel(0);
     Stage1.showFigure();
     FX.glitch(0);
   }
@@ -328,6 +334,9 @@ const Stage2 = {
   breathOk: 0,
   betrayalChecked: false,
   betrayalT: 0,
+  recalled: false,    // v3
+  bo1: false,         // v3：ジャンプスケア前の暗転
+  bo2: false,         // v3：裏切り演出前の暗転
 
   start() {
     const C = CONFIG.stage2;
@@ -335,7 +344,7 @@ const Stage2 = {
       t: 0, penalty: 0, approach: 0, rush: 0, outTime: 0, calm: 0, still: 0, glitchLv: 0,
       ph1: 0, ph2: 0, radius: C.radiusStart, noiseClock: 0, phaseNo: 0, warpIdx: 0, sfxIdx: 0,
       silent: false, scared: false, breath: false, breathSamples: 0, breathOk: 0,
-      betrayalChecked: false, betrayalT: 0
+      betrayalChecked: false, betrayalT: 0, recalled: false, bo1: false, bo2: false
     });
     Stage2.moveDot(0);
     Stage2.renderEntities(0);
@@ -452,13 +461,49 @@ const Stage2 = {
       Sound.setHighFreq(0, 0.3);
       Recorder.event('silence_start', {});
     }
+    // v3：実測値の読み上げ
+    if (!Stage2.recalled && t >= 5) {
+      Stage2.recalled = true;
+      Horror.recall(2);
+    }
+    // v3：ジャンプスケアの直前に、完全な暗転＋無音
+    if (!Stage2.scared && !Stage2.bo1 && t >= C.blackoutBeforeScareSec) {
+      Stage2.bo1 = true;
+      Horror.setBlackout(true);
+    }
     if (!Stage2.scared && t >= C.jumpScareSec) {
       Stage2.scared = true;
       Stage2.silent = false;
+      Horror.setBlackout(false);
       Horror.jumpScare('stage2');
       Audio3D.setHeartbeat(true);
       Audio3D.hbLevel = 0.8;
       Sound.setDrone(C.droneByPhase[Stage2.lv()]);
+    }
+
+    // v3：裏切り演出の直前にも暗転する（暗転中も静止は判定する）
+    if (!Stage2.bo2 && t >= C.blackoutBeforeBetrayalSec) {
+      Stage2.bo2 = true;
+      $('s2-breath').classList.remove('is-on');
+      Horror.setBlackout(true);
+    }
+    if (s.M < C.betrayalStillM && s.V < C.breathThreshold) Stage2.still += dt; else Stage2.still = 0;
+    if (!Stage2.betrayalChecked && t >= C.betrayalSec) {
+      Stage2.betrayalChecked = true;
+      Horror.setBlackout(false);
+      if (Stage2.still >= C.betrayalStillSec) {
+        Stage2.betrayalT = C.betrayalDurSec;
+        Horror.betrayal('stage2', '動かなければ、安全だと思いましたか？');
+        return;
+      }
+      Recorder.event('betrayal', { tag: 'stage2', triggered: false, M: +s.M.toFixed(3), V: +s.V.toFixed(3) });
+      $('s2-breath').classList.add('is-on');   // 残りの数秒は息止めの表示に戻す
+    }
+    // 暗転中は点だけ動かし、罰は与えない（見えないため）
+    if (Horror.blackoutOn) {
+      Stage2.moveDot(dt);
+      $('s2-timer').textContent = `残り ${Math.max(0, Math.ceil(C.durationSec - t))} 秒`;
+      return;
     }
 
     Stage2.moveDot(dt);
@@ -539,19 +584,6 @@ const Stage2 = {
       return;
     }
 
-    // 裏切り演出：静止・無音を保っているときに限って起きる
-    if (s.M < C.betrayalStillM && s.V < C.breathThreshold) Stage2.still += dt; else Stage2.still = 0;
-    if (!Stage2.betrayalChecked && t >= C.betrayalSec) {
-      Stage2.betrayalChecked = true;
-      if (Stage2.still >= C.betrayalStillSec) {
-        $('s2-breath').classList.remove('is-on');
-        Stage2.betrayalT = C.betrayalDurSec;
-        Horror.betrayal('stage2', '動かなければ、安全だと思いましたか？');
-        return;
-      }
-      Recorder.event('betrayal', { tag: 'stage2', triggered: false, M: +s.M.toFixed(3), V: +s.V.toFixed(3) });
-    }
-
     if (t >= C.durationSec) {
       Stage2.finishBreath();
       Game.clear();
@@ -583,7 +615,11 @@ const Stage2 = {
 };
 
 /* =========================================================
-   Stage3：強制シャットダウン（パニックでエラー増殖、安定で停止）
+   Stage3：強制シャットダウン（v3 全面改修）
+   - スペースキーを押し、かつ動いていないときだけ進捗が進む（大きく動くと戻る）
+   - 取り乱すとエラー増殖、落ち着くと停止（v2 から継続）
+   - 固定時刻：追いかける窓・遅れた映像の窓・罠の窓・カメラを塞ぐ脅威
+   - 進捗 90% で最終認証（叫ぶ）
    ========================================================= */
 const Stage3 = {
   t: 0,
@@ -591,6 +627,7 @@ const Stage3 = {
   holding: false,
   spawnClock: 0,
   spawned: 0,
+  normalSpawned: 0,
   closed: 0,
   calm: 0,
   autoClock: 0,
@@ -599,20 +636,30 @@ const Stage3 = {
   finishT: 0,
   clearTimeMs: 0,
   invertCd: 0,
-  mode: 'normal',     // normal / panic / stable
+  mode: '',
+  recalled: false,
+  chaseIdx: 0,
+  delayIdx: 0,
+  trapIdx: 0,
+  threat: null,       // { state: 'blackout' | 'active' | 'done', t0, cover }
+  shout: null,        // { state: 'blackout' | 'active' | 'done', t0, hold, peakV, peakDb }
 
   start() {
     Object.assign(Stage3, {
-      t: 0, progress: 0, holding: false, spawnClock: 0, spawned: 0, closed: 0, calm: 0,
-      autoClock: 0, errors: [], finishing: false, invertCd: 0, mode: ''
+      t: 0, progress: 0, holding: false, spawnClock: 0, spawned: 0, normalSpawned: 0, closed: 0, calm: 0,
+      autoClock: 0, errors: [], finishing: false, invertCd: 0, mode: '', recalled: false,
+      chaseIdx: 0, delayIdx: 0, trapIdx: 0, threat: null, shout: null
     });
     $('s3-error-layer').innerHTML = '';
     $('s3-bg').style.opacity = Assets.urls.error ? String(CONFIG.stage3.bgMinOpacity) : '0';
     $('s3-progress').classList.remove('is-holding');
-    Stage3.renderProgress(1);
-    $('s3-hint').textContent = 'スペースキーを押し続けて強制終了してください';
+    $('s3-threat').classList.remove('is-on');
+    $('s3-shout').classList.remove('is-on');
+    Stage3.renderProgress('');
+    $('s3-hint').textContent = 'スペースキーを押し続けて強制終了してください。動くと止まります';
     Stage3.setMode('normal');
     Sound.setDrone(0.08);
+    VoiceEcho.setLevel(CONFIG.stage3.echoGain);
   },
 
   setMode(mode) {
@@ -620,34 +667,28 @@ const Stage3 = {
     const prev = Stage3.mode;
     Stage3.mode = mode;
     const el = $('s3-status');
-    el.classList.toggle('is-panic', mode === 'panic');
+    el.classList.toggle('is-panic', mode === 'panic' || mode === 'blind');
     el.classList.toggle('is-stable', mode === 'stable');
-    el.textContent = mode === 'panic' ? 'パニックを検知：エラー増殖'
-      : mode === 'stable' ? '安定を確認：エラーの増殖を停止'
-      : '被験者を監視中';
+    el.textContent = {
+      panic: 'パニックを検知：エラー増殖',
+      stable: '安定を確認：エラーの増殖を停止',
+      blind: '観測不能：カメラが塞がれています（進捗停止）',
+      normal: '被験者を監視中'
+    }[mode];
     if (prev) Recorder.event('stage3_mode', { from: prev, to: mode });
     if (mode === 'panic') { FX.tear(); Audio3D.whisper(0, 0.8, 0.12); }
   },
 
-  spawnError() {
-    const C = CONFIG.stage3;
+  /* ---------- エラー窓 ---------- */
+  makeWindow(title, bodyHtml, cls) {
     const w = document.createElement('div');
-    w.className = 'error-window';
+    w.className = 'error-window' + (cls ? ' ' + cls : '');
     w.style.left = (20 + Math.random() * (1280 - 360)).toFixed(0) + 'px';
     w.style.top = (60 + Math.random() * (656 - 320)).toFixed(0) + 'px';
-    const msgs = TEXT.errorMessages;
-    const msg = msgs[Math.floor(Math.random() * msgs.length)];
-    const withCam = Sensors.hasCam && (Stage3.spawned + 1) % C.camWindowEvery === 0;
     w.innerHTML =
-      '<div class="error-titlebar"><span>ECHO.exe — 致命的エラー</span>' +
+      `<div class="error-titlebar"><span>${escapeHtml(title)}</span>` +
       '<button class="error-close" type="button" aria-label="閉じる">×</button></div>' +
-      (withCam
-        ? '<div class="error-body"><canvas class="error-cam" width="320" height="110"></canvas></div>'
-        : `<div class="error-body"><span>${escapeHtml(msg)}</span></div>`);
-    if (withCam) {
-      w.classList.add('has-cam');
-      CamFX.attach(w.querySelector('canvas'), { label: 'SUBJECT LIVE' });
-    }
+      `<div class="error-body">${bodyHtml}</div>`;
     w.querySelector('.error-close').addEventListener('click', e => {
       e.currentTarget.blur();   // フォーカス残りによるスペースキーでの連打を防ぐ
       Stage3.closeError(w, true);
@@ -655,7 +696,42 @@ const Stage3 = {
     $('s3-error-layer').appendChild(w);
     Stage3.errors.push(w);
     Stage3.spawned++;
+    return w;
+  },
+
+  spawnError() {
+    const C = CONFIG.stage3;
+    Stage3.normalSpawned++;
+    const withCam = Sensors.hasCam && Stage3.normalSpawned % C.camWindowEvery === 0;
+    if (withCam) {
+      const w = Stage3.makeWindow('ECHO.exe — 致命的エラー', '<canvas class="error-cam" width="320" height="110"></canvas>', 'has-cam');
+      CamFX.attach(w.querySelector('canvas'), { label: 'SUBJECT LIVE' });
+    } else {
+      const msgs = TEXT.errorMessages;
+      Stage3.makeWindow('ECHO.exe — 致命的エラー', `<span>${escapeHtml(msgs[Math.floor(Math.random() * msgs.length)])}</span>`);
+    }
     Sound.beep(620, 0.06, 0.05, 'square');
+  },
+
+  // 固定時刻に出る特殊な窓
+  spawnSpecial(kind) {
+    let w;
+    if (kind === 'chase') {
+      w = Stage3.makeWindow('ECHO.exe — 追跡中', '<span>逃げても、無駄です。</span>', 'is-chase');
+      w._chase = true;
+    } else if (kind === 'delay' && Sensors.hasCam) {
+      w = Stage3.makeWindow(`SUBJECT FEED — 遅延 ${CONFIG.horror.videoDelaySec.toFixed(1)} 秒`, '<canvas class="error-cam" width="320" height="110"></canvas>', 'has-cam is-delay');
+      w._delayBorn = Stage3.t;
+      w._tg = CamFX.attach(w.querySelector('canvas'), { delay: true, entity: 0.001, entityX: 0.78, entityScale: 0.55, label: 'SUBJECT FEED' });
+    } else if (kind === 'delay') {
+      w = Stage3.makeWindow('SUBJECT FEED — 信号なし', '<span>映像が取得できません。……それでも、見えています。</span>');
+    } else if (kind === 'trap') {
+      const msgs = TEXT.errorMessages;
+      w = Stage3.makeWindow('ECHO.exe — 致命的エラー', `<span>${escapeHtml(msgs[Stage3.trapIdx % msgs.length])}</span>`);
+      w._trap = Stage3.trapIdx;
+    }
+    Sound.beep(520, 0.08, 0.05, 'square');
+    Recorder.event('special_window', { kind, idx: kind === 'trap' ? w._trap : undefined });
   },
 
   closeError(w, byUser) {
@@ -666,11 +742,46 @@ const Stage3 = {
     const cv = w.querySelector('canvas');
     if (cv) CamFX.detach(cv);
     w.remove();
-    if (byUser) { Stage3.closed++; Sound.beep(300, 0.04, 0.03); }
+    if (byUser) {
+      Stage3.closed++;
+      Sound.beep(300, 0.04, 0.03);
+      if (w._trap != null) Stage3.trap(w._trap);
+    }
+  },
+
+  // 罠の窓：× を押すと顔が飛び出す
+  trap(idx) {
+    const t = now();
+    if (FX.canFlash(t)) {
+      FX.registerFlash(t);
+      const fl = $('flash-layer');
+      fl.classList.add('is-on', 'jumpscare');
+      $('hud').classList.add('is-scare');
+      setTimeout(() => { fl.classList.remove('is-on', 'jumpscare'); $('hud').classList.remove('is-scare'); }, 250);
+    }
+    const play = $('scr-play');
+    play.classList.remove('scare-shake');
+    void play.offsetWidth;
+    play.classList.add('scare-shake');
+    setTimeout(() => play.classList.remove('scare-shake'), 650);
+    if (!Sound.playSample('jumpscare', { vol: 0.45 })) Sound.noiseBurst(0.3, 0.4);
+    Audio3D.dissonance(0.6, 0.07);
+    Recorder.event('trap_triggered', { idx, onsetM: +Sensors.M.toFixed(3), onsetV: +Sensors.V.toFixed(3) });
   },
 
   autoClose() {
-    if (Stage3.errors.length) Stage3.closeError(Stage3.errors[0], false);
+    // 罠・追いかける窓・遅れた映像の窓は自動では閉じない（固定の演出を全員に見せるため）
+    const w = Stage3.errors.find(x => x._trap == null && !x._chase && !x._delayBorn);
+    if (w) Stage3.closeError(w, false);
+  },
+
+  removeAll() {
+    Stage3.errors.slice().forEach(w => {
+      const cv = w.querySelector('canvas');
+      if (cv) CamFX.detach(cv);
+      w.remove();
+    });
+    Stage3.errors = [];
   },
 
   setHolding(on) {
@@ -678,9 +789,142 @@ const Stage3 = {
     $('s3-progress').classList.toggle('is-holding', on);
   },
 
-  renderProgress(rate) {
+  renderProgress(note) {
     $('s3-progress-fill').style.width = Stage3.progress + '%';
-    $('s3-progress-label').textContent = `強制終了 ${Stage3.progress.toFixed(1)}%　　速度 ×${rate.toFixed(2)}`;
+    $('s3-progress-label').textContent = `強制終了 ${Stage3.progress.toFixed(1)}%${note ? '　　' + note : ''}`;
+  },
+
+  /* ---------- 固定時刻の演出 ---------- */
+  updateThreat(dt, s) {
+    const C = CONFIG.stage3, H = CONFIG.horror;
+    const th = Stage3.threat;
+    if (!th) {
+      if (Stage3.t < C.coverThreatSec || Stage3.shout) return;
+      if (!Sensors.hasCam) {
+        Stage3.threat = { state: 'done' };
+        Recorder.event('cover_threat_result', { result: 'skipped' });
+        return;
+      }
+      Stage3.threat = { state: 'blackout', t0: Stage3.t, cover: 0 };
+      Horror.setBlackout(true);
+      return;
+    }
+    if (th.state === 'blackout' && Stage3.t - th.t0 >= H.blackoutSec) {
+      Horror.setBlackout(false);
+      th.state = 'active';
+      th.t0 = Stage3.t;
+      $('s3-threat').classList.add('is-on');
+      Audio3D.knocks({ from: -1, to: 0, count: 9, interval: C.coverWindowSec / 10, volFrom: 0.08, volTo: 0.4 });
+      Audio3D.setHeartbeat(true);
+      Audio3D.hbLevel = 0.9;
+      Recorder.event('cover_threat_start', {});
+      Horror.obs('脅威が接近しています', true);
+      return;
+    }
+    if (th.state !== 'active') return;
+    const p = Math.min(1, (Stage3.t - th.t0) / C.coverWindowSec);
+    const ent = $('s3-threat-entity');
+    ent.style.transform = `translate(-50%,-50%) scale(${(0.5 + p * 1.3).toFixed(3)})`;
+    ent.style.opacity = (0.35 + p * 0.65).toFixed(3);
+    if (Sensors.covered) th.cover += dt;
+    $('s3-threat-meter').style.width = Math.min(100, th.cover / C.coverNeedSec * 100) + '%';
+    if (th.cover >= C.coverNeedSec) {
+      th.state = 'done';
+      $('s3-threat').classList.remove('is-on');
+      Recorder.event('cover_threat_result', { result: 'covered', coverMs: Math.round(th.cover * 1000), timeMs: Math.round((Stage3.t - th.t0) * 1000) });
+      FX.showComment('……見えなくなれば、いなくなると思いましたか？', null, 0, 3000);
+      return;
+    }
+    if (p >= 1) {
+      th.state = 'done';
+      $('s3-threat').classList.remove('is-on');
+      Stage3.trap(-1);
+      for (let i = 0; i < C.coverFailErrors; i++) Stage3.spawnError();
+      Stage3.progress = Math.max(0, Stage3.progress - C.coverFailProgress);
+      Recorder.event('cover_threat_result', { result: 'failed', coverMs: Math.round(th.cover * 1000) });
+      FX.showComment('見てしまいましたね。', null, 0, 2500);
+    }
+  },
+
+  updateShout(dt, s) {
+    const C = CONFIG.stage3, H = CONFIG.horror;
+    const sh = Stage3.shout;
+    if (!sh) {
+      if (Stage3.progress < C.shoutAtProgress) return;
+      // 脅威の途中なら打ち切る
+      if (Stage3.threat && Stage3.threat.state !== 'done') {
+        if (Stage3.threat.state === 'blackout') Horror.setBlackout(false);
+        Stage3.threat.state = 'done';
+        $('s3-threat').classList.remove('is-on');
+        Recorder.event('cover_threat_result', { result: 'cancelled' });
+      }
+      Stage3.shout = { state: 'blackout', t0: Stage3.t, hold: 0, peakV: 0, peakDb: -Infinity };
+      Stage3.setHolding(false);
+      Stage3.removeAll();
+      FX.shake(0);
+      Horror.setBlackout(true);
+      return true;
+    }
+    if (sh.state === 'blackout') {
+      if (Stage3.t - sh.t0 >= H.blackoutSec) {
+        Horror.setBlackout(false);
+        sh.state = 'active';
+        sh.t0 = Stage3.t;
+        $('s3-shout').classList.add('is-on');
+        VoiceEcho.setLevel(1);
+        Recorder.event('shout_start', {});
+        Horror.obs('最終認証：音声入力を待機', true);
+      }
+      return true;
+    }
+    if (sh.state !== 'active') return sh.state === 'done';
+    const el = Stage3.t - sh.t0;
+    if (!Sensors.hasMic) {
+      if (el >= 3) Stage3.finishShout(true, true);
+      return true;
+    }
+    const dbRel = s.dB - Sensors.base().dB0;
+    sh.peakV = Math.max(sh.peakV, s.V);
+    sh.peakDb = Math.max(sh.peakDb, dbRel);
+    if (s.V >= C.shoutThreshold) sh.hold += dt;
+    else sh.hold = Math.max(0, sh.hold - dt * 3);   // 一瞬途切れても大きくは戻さない
+    $('s3-shout-meter').style.width = Math.min(100, sh.hold / C.shoutHoldSec * 100) + '%';
+    $('s3-shout-level').style.width = Math.min(100, s.V * 100) + '%';
+    $('s3-shout-level').classList.toggle('is-over', s.V >= C.shoutThreshold);
+    FX.shake(s.V * 18);
+    if (sh.hold >= C.shoutHoldSec) Stage3.finishShout(true, false);
+    else if (el >= C.shoutLimitSec) Stage3.finishShout(false, false);
+    return true;
+  },
+
+  finishShout(success, skipped) {
+    const sh = Stage3.shout;
+    sh.state = 'done';
+    $('s3-shout').classList.remove('is-on');
+    FX.shake(0);
+    Recorder.event('shout_result', {
+      success, skipped,
+      peakV: +sh.peakV.toFixed(3),
+      peakDbRel: isFinite(sh.peakDb) ? +sh.peakDb.toFixed(1) : null,
+      timeMs: Math.round((Stage3.t - sh.t0) * 1000)
+    });
+    if (!success) {
+      Game.gameOver('認証に失敗しました。ECHO は停止を拒否しました。');
+      return;
+    }
+    Stage3.progress = 100;
+    Stage3.renderProgress('');
+    Stage3.finishing = true;
+    Stage3.finishT = CONFIG.stage3.finishDelaySec;
+    Stage3.clearTimeMs = Game.stageTime * 1000;
+    Stage3.setHolding(false);
+    FX.glitch(0);
+    Sound.setDrone(0);
+    Audio3D.setHeartbeat(false);
+    VoiceEcho.setLevel(0);
+    Sound.beep(110, 1.2, 0.2, 'sine');
+    $('app').classList.add('fade-black');
+    Recorder.event('shutdown_complete', {});
   },
 
   update(dt, s) {
@@ -695,20 +939,34 @@ const Stage3 = {
     }
     Stage3.t += dt;
 
+    if (!Stage3.recalled && Stage3.t >= 5) {
+      Stage3.recalled = true;
+      Horror.recall(3);
+    }
+
+    // 最終認証の段階（エラーも進捗操作も止まる）
+    if (Stage3.updateShout(dt, s)) return;
+
+    Stage3.updateThreat(dt, s);
+    if (Horror.blackoutOn) return;
+
+    // 固定時刻の特殊な窓
+    while (Stage3.chaseIdx < C.chaseTimes.length && Stage3.t >= C.chaseTimes[Stage3.chaseIdx]) { Stage3.chaseIdx++; Stage3.spawnSpecial('chase'); }
+    while (Stage3.delayIdx < C.delayTimes.length && Stage3.t >= C.delayTimes[Stage3.delayIdx]) { Stage3.delayIdx++; Stage3.spawnSpecial('delay'); }
+    while (Stage3.trapIdx < C.trapTimes.length && Stage3.t >= C.trapTimes[Stage3.trapIdx]) { Stage3.spawnSpecial('trap'); Stage3.trapIdx++; }
+
     // 落ち着いているか・取り乱しているか
-    if (s.M < C.calmThreshold && s.V < C.calmThreshold) Stage3.calm += dt; else Stage3.calm = 0;
+    if (s.M < C.calmThreshold && s.V < C.calmThreshold && !Sensors.covered) Stage3.calm += dt; else Stage3.calm = 0;
     const isCalm = Stage3.calm >= C.calmHoldSec;
     const panic = Math.max(s.M, s.V) > C.panicThreshold;
-    Stage3.setMode(panic ? 'panic' : (isCalm ? 'stable' : 'normal'));
+    Stage3.setMode(Sensors.covered ? 'blind' : (panic ? 'panic' : (isCalm ? 'stable' : 'normal')));
 
-    // エラーの出現：声が大きいほど間隔が短く、パニック中はさらに速く、安定中は止まる
+    // 通常のエラー：声が大きいほど速く、パニック中はさらに速く、安定中は止まる
     let interval = Math.max(C.spawnMinSec, C.spawnBaseSec - C.spawnVoiceSlope * s.V);
     if (panic) interval = Math.max(C.spawnMinSec * 0.6, interval * C.panicSpawnFactor);
     if (!isCalm || Stage3.spawned === 0) Stage3.spawnClock += dt;
     const need = Stage3.spawned === 0 ? C.firstSpawnSec : interval;
     if (Stage3.spawnClock >= need) { Stage3.spawnClock = 0; Stage3.spawnError(); }
-
-    // 安定している間は、エラーが自動で閉じる
     if (isCalm) {
       Stage3.autoClock += dt;
       if (Stage3.autoClock >= C.autoCloseSec) { Stage3.autoClock = 0; Stage3.autoClose(); }
@@ -716,12 +974,45 @@ const Stage3 = {
       Stage3.autoClock = 0;
     }
 
-    // 進捗
+    // 追いかける窓・遅れた映像の窓
+    const mx = Game.mouse.x, my = Game.mouse.y - 64;
+    Stage3.errors.forEach(w => {
+      if (w._chase && Game.mouse.valid) {
+        const x = parseFloat(w.style.left), y = parseFloat(w.style.top);
+        const cx = x + 160, cy = y + 70;
+        const inside = mx >= x && mx <= x + 320 && my >= y && my <= y + 140;
+        if (!inside) {
+          const dx = mx - cx, dy = my - cy, d = Math.hypot(dx, dy) || 1;
+          const step = Math.min(d, C.chaseSpeed * dt);
+          w.style.left = clamp(x + dx / d * step, 0, 1280 - 320).toFixed(1) + 'px';
+          w.style.top = clamp(y + dy / d * step, 0, 656 - 150).toFixed(1) + 'px';
+        }
+      }
+      if (w._tg) {
+        const p = Math.min(1, (Stage3.t - w._delayBorn) / C.delayEntitySec);
+        w._tg.opts.entity = 0.001 + p * 0.75;
+        w._tg.opts.entityScale = 0.55 + p * 0.6;
+        w._tg.opts.entityX = 0.78 - p * 0.45;
+      }
+    });
+
+    // 進捗：押している ＋ 動いていない ＋ カメラを塞いでいない ときだけ進む。大きく動くと戻る
     const n = Stage3.errors.length;
     const errF = n >= C.errStopAt ? 0 : (n >= C.errSlowAt ? C.errSlowFactor : 1);
-    const calmF = clamp(C.calmMax - C.calmSlope * Math.max(s.M, s.V), C.calmMax - C.calmSlope, C.calmMax);
-    if (Stage3.holding) Stage3.progress = Math.min(100, Stage3.progress + C.baseRate * calmF * errF * dt);
-    Stage3.renderProgress(calmF * errF);
+    let note = '';
+    if (s.M >= C.rollbackM) {
+      Stage3.progress = Math.max(0, Stage3.progress - C.rollbackPerSec * dt);
+      note = '大きな動きを検知：進捗が戻っています';
+    } else if (Stage3.holding && Sensors.covered) {
+      note = '観測不能：進捗停止';
+    } else if (Stage3.holding && s.M >= C.moveStopM) {
+      note = '動きを検知：進捗停止';
+    } else if (Stage3.holding) {
+      Stage3.progress = Math.min(C.shoutAtProgress, Stage3.progress + C.progressRate * errF * dt);
+      note = errF < 1 ? (errF === 0 ? 'エラー過多：進捗停止' : 'エラー多数：進捗低下') : '';
+    }
+    Stage3.renderProgress(note);
+    $('s3-progress').classList.toggle('is-blocked', !!note && Stage3.holding);
 
     // 揺れ・色反転・音
     FX.shake(s.M * C.shakeMaxPx + (panic ? s.V * C.panicShakePx : 0));
@@ -729,39 +1020,15 @@ const Stage3 = {
     if (s.M > C.invertMotion && Stage3.invertCd <= 0) {
       if (FX.invertFlash()) Stage3.invertCd = C.invertCooldownSec;
     }
-    Sound.setDrone(0.08 + n / C.maxErrors * 0.9);
+    if (!Horror.blackoutOn) Sound.setDrone(0.08 + n / C.maxErrors * 0.9);
     FX.glitch(n / C.maxErrors);
     if (Assets.urls.error) $('s3-bg').style.opacity = (C.bgMinOpacity + (C.bgMaxOpacity - C.bgMinOpacity) * Math.min(1, n / C.errStopAt)).toFixed(3);
 
-    if (Stage3.progress >= 100) {
-      Stage3.finishing = true;
-      Stage3.finishT = C.finishDelaySec;
-      Stage3.clearTimeMs = Game.stageTime * 1000;
-      Stage3.setHolding(false);
-      Stage3.removeAll();
-      FX.shake(0);
-      FX.glitch(0);
-      Sound.setDrone(0);
-      Audio3D.setHeartbeat(false);
-      Sound.beep(110, 1.2, 0.2, 'sine');
-      $('app').classList.add('fade-black');
-      Recorder.event('shutdown_complete', {});
-      return;
-    }
     if (n >= C.maxErrors) {
       Game.gameOver('エラーが限界数に達しました。システムは制御を失いました。');
       return;
     }
     if (Stage3.t >= C.timeLimitSec) Game.gameOver('制限時間を超過しました。強制終了に失敗。');
-  },
-
-  removeAll() {
-    Stage3.errors.slice().forEach(w => {
-      const cv = w.querySelector('canvas');
-      if (cv) CamFX.detach(cv);
-      w.remove();
-    });
-    Stage3.errors = [];
   },
 
   getAnomaly() {
@@ -778,6 +1045,9 @@ const Stage3 = {
     Stage3.setHolding(false);
     Stage3.removeAll();
     Stage3.finishing = false;
+    $('s3-threat').classList.remove('is-on');
+    $('s3-shout').classList.remove('is-on');
+    VoiceEcho.setLevel(0);
     FX.shake(0);
     FX.glitch(0);
     $('app').classList.remove('fade-black');

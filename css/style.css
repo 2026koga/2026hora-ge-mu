@@ -348,3 +348,62 @@ table.stats thead th{color:var(--accent)}
   70%{transform:translate(-5px,4px)} 80%{transform:translate(3px,-2px)}
 }
 #hud.is-scare,#btn-pause.is-scare{visibility:hidden}
+
+/* =========================================================
+   v3 追加分
+   ========================================================= */
+/* 完全な暗転（HUD も含めてすべて隠す） */
+#blackout{position:absolute;inset:0;z-index:78;background:#000;display:none}
+#blackout.is-on{display:block}
+
+/* カメラを塞いでいる間 */
+#cover-black{position:absolute;inset:0;z-index:58;background:#000;display:none;align-items:flex-end;justify-content:center;pointer-events:none}
+#cover-black.is-on{display:flex}
+#cover-black div{margin-bottom:40px;font:14px var(--mono);color:#3a4a47;letter-spacing:.2em}
+
+/* 観測ログ */
+#obs-log{position:absolute;left:14px;bottom:14px;width:300px;z-index:28;font:11px/1.6 var(--mono);color:rgba(127,224,196,.75);pointer-events:none;text-shadow:0 0 4px #000}
+#obs-log div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#obs-log div.new{color:var(--accent);animation:fade-in .3s ease-out both}
+#stage3.is-active ~ #obs-log{bottom:84px}
+
+/* 実測値の読み上げ */
+#echo-voice{position:absolute;left:50%;top:205px;transform:translateX(-50%);z-index:31;max-width:900px;text-align:center;font:24px/1.6 var(--mono);color:var(--red);letter-spacing:.06em;text-shadow:0 0 12px #000,0 0 3px #000;opacity:0;transition:opacity .5s;pointer-events:none;background:rgba(0,0,0,.55);padding:10px 24px;border-top:1px solid rgba(255,59,59,.5);border-bottom:1px solid rgba(255,59,59,.5)}
+#echo-voice.is-on{opacity:1}
+
+/* Stage 3：カメラ塞ぎの脅威 */
+#s3-threat{position:absolute;inset:0;z-index:5;display:none;background:rgba(0,0,0,.6)}
+#s3-threat.is-on{display:block}
+#s3-threat-entity{position:absolute;left:50%;top:50%;width:640px;height:640px;object-fit:cover;mix-blend-mode:screen;transform:translate(-50%,-50%) scale(.5);opacity:.4;pointer-events:none}
+.s3-threat-text{position:absolute;left:0;right:0;bottom:120px;text-align:center;font:600 26px var(--mono);color:var(--red);letter-spacing:.1em;text-shadow:0 0 12px #000}
+#s3-threat .meter{position:absolute;left:50%;bottom:96px;width:320px;height:6px;transform:translateX(-50%);background:#1a2220}
+#s3-threat-meter{display:block;height:100%;width:0;background:var(--accent)}
+
+/* Stage 3：最終認証（叫ぶ） */
+#s3-shout{position:absolute;inset:0;z-index:6;display:none;flex-direction:column;align-items:center;justify-content:center;gap:16px;background:rgba(0,0,0,.82)}
+#s3-shout.is-on{display:flex}
+.s3-shout-title{font:600 36px var(--mono);color:var(--red);letter-spacing:.15em;animation:corrupt .4s steps(2) infinite}
+.s3-shout-sub{font:16px var(--mono);color:var(--ink)}
+#s3-shout .meter{width:480px;height:10px;background:#1a2220}
+#s3-shout .meter.hold{height:18px;border:1px solid var(--accent);background:#08100e}
+#s3-shout-level{display:block;height:100%;width:0;background:var(--amber)}
+#s3-shout-level.is-over{background:var(--red)}
+#s3-shout-meter{display:block;height:100%;width:0;background:var(--accent)}
+#s3-progress.is-blocked{border-color:var(--red)}
+.error-window.is-chase{border-color:#ff3b3b;box-shadow:0 0 18px rgba(255,59,59,.45)}
+.error-window.is-delay .error-titlebar{background:linear-gradient(90deg,#6b4a0a,#2a1a04)}
+
+/* アンケート */
+.btn.survey{border-color:var(--amber);color:#ffd27a}
+.btn.survey:hover{background:#2a1f08}
+#survey-note{position:absolute;left:50%;bottom:62px;transform:translateX(-50%);z-index:55;max-width:760px;text-align:center;font-size:13px;line-height:1.7;color:var(--amber);background:rgba(0,0,0,.85);border:1px solid var(--amber);padding:8px 16px}
+
+/* 偽の終了 */
+#scr-result.result-glitch{animation:glitch-shift .25s steps(3) infinite;filter:hue-rotate(-30deg) saturate(1.6) contrast(1.2)}
+#fake-end{position:absolute;inset:0;z-index:86;background:#000;display:none;flex-direction:column;align-items:center;justify-content:center;gap:22px}
+#fake-end.is-on{display:flex}
+#fake-end-text{font:600 34px var(--mono);color:var(--red);letter-spacing:.25em;animation:corrupt .35s steps(2) infinite}
+#fake-face,#fake-face-text{opacity:0;transition:opacity .6s}
+#fake-end.show-face #fake-face,#fake-end.show-face #fake-face-text{opacity:1}
+#fake-face{width:480px;height:360px;image-rendering:pixelated;border:1px solid rgba(255,59,59,.6);box-shadow:0 0 40px rgba(255,59,59,.25)}
+#fake-face-text{font:22px var(--mono);color:var(--ink);letter-spacing:.1em}

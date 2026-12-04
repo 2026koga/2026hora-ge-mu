@@ -5,7 +5,16 @@
    CONFIG：閾値と係数（予備実験ではここを調整する）
    ========================================================= */
 const CONFIG = {
-  version: '2.0',
+  version: '3.0',
+  // v3：アンケート（Google フォーム）。被験者 ID 欄の entry 番号が分かったら idEntry に入れる
+  //   例：idEntry: 'entry.123456789' → 開くときに ID が自動入力される
+  //   空のままなら、ID をクリップボードにコピーしてからフォームを開く
+  survey: {
+    formUrl: 'https://docs.google.com/forms/d/e/1FAIpQLScRpYZTf9MWR0w-OlBDn0r5kPdE28oSMxeT7wNddw_4WyDiHw/viewform',
+    idEntry: '',                    // 被験者 ID の質問（例：'entry.123456789'）
+    versionEntry: '',               // バージョン番号の質問（フォームに無ければ空のまま）
+    autoSave: true                  // フォームを開く前に CSV と JSON を自動保存する
+  },
   assets: {
     timeoutMs: 5000                 // 画像読み込みの打ち切り時間
   },
@@ -74,7 +83,31 @@ const CONFIG = {
     jumpScareToneGain: 0.1,
     scareWindowSec: 2.0,            // ジャンプスケア後に反応を測る時間
     reactMotion: 0.35,              // 反応ありとみなす値（Stage 1 と同じ基準）
-    reactVoice: 0.4
+    reactVoice: 0.4,
+    // v3：声の遅延エコー（マイクの音を遅らせて歪ませ、ヘッドホンに小さく返す）
+    echoDelaySec: 2.5,
+    echoMaxGain: 0.15,              // 返す音量の上限（ハウリング防止のため小さく）
+    echoDrive: 40,                  // 歪みの強さ
+    // v3：映像の遅延
+    videoDelaySec: 2.0,
+    // v3：カメラを手で塞いだ判定（映像の平均の明るさが急に落ちたとき）
+    coverRatio: 0.35,               // 平常時の明るさのこの割合を下回ったら…
+    coverMinLuma: 28,               // …またはこの明るさ（0〜255）を下回ったら塞いだとみなす
+    coverHoldMs: 250,               // この時間続いたら確定
+    coverStepSec: 0.8,              // 塞いでいる間、音が近づいてくる間隔
+    // v3：完全な暗転
+    blackoutSec: 2.5,
+    // v3：観測ログ
+    obsLogLines: 6,
+    obsCooldownSec: 2.5,
+    // v3：実測値の読み上げを表示する時間
+    recallShowSec: 5
+  },
+  // v3：効果音ファイル（index.html と同じフォルダに置く。無ければ合成音で代用）
+  sfxFiles: {
+    knock: './se_knock.mp3',
+    whisper: './se_whisper.mp3',
+    jumpscare: './se_jumpscare.mp3'
   },
   safety: {
     maxFlashPerSec: 3,              // フラッシュ・色反転の上限（WCAG 2.3.1 目安）
@@ -90,7 +123,7 @@ const CONFIG = {
       { text: 'あなたは今、一人ですか？', stimulusAt: 4.0, kind: 'alone' },
       { text: '背後に気配を感じますか？', stimulusAt: null, sfx: { at: 1.0, type: 'footsteps', from: -1, to: -0.2, count: 6, interval: 0.5, volFrom: 0.04, volTo: 0.2 } },
       { text: 'この染みは顔に見えますか？', stimulusAt: 2.5 },
-      { text: 'この図形を、よく見てください。', stimulusAt: null, kind: 'self', camAt: 2.2, swapText: 'これは、あなたですか？' },
+      { text: 'この図形を、よく見てください。', stimulusAt: null, kind: 'self', camAt: 2.2, swapText: 'これは、あなたですか？', delay: true },
       { text: 'この部屋に、あなた以外の誰かがいますか？', stimulusAt: null, sfx: { at: 2.0, type: 'whisper', pan: 0.85, dur: 1.6, vol: 0.13 } },
       { text: '今、画面を見ていますか？', stimulusAt: 6.0 },
       { text: '本当に、一人ですか？', stimulusAt: null, kind: 'behind', camAt: 0.6, altText: 'その人は、今もそこにいますか？', sfx: { at: 0.4, type: 'footsteps', from: 0.9, to: 0, count: 5, interval: 0.45, volFrom: 0.06, volTo: 0.26 } },
@@ -98,6 +131,8 @@ const CONFIG = {
     ],
     enableAfterCamSec: 1.4,         // ライブ映像に切り替わってから回答できるまでの秒数
     behindRampSec: 3.0,             // 背後の存在が濃くなるまでの秒数
+    echoFromQ: 7,                   // v3：この問から声の遅延エコーを返し始める
+    echoGain: 0.6,                  // エコーの強さ（echoMaxGain に対する割合）
     questionLimitSec: 15,
     typeCharSec: 0.04,              // タイプライター表示の1文字あたり秒数
     enableDelaySec: 2.0,            // 刺激なしの問：回答ボタンを有効にするまでの秒数
@@ -140,10 +175,12 @@ const CONFIG = {
     warningCooldownSec: 4,
     droneByPhase: [0.08, 0.16, 0.26],
     silenceSec: 50,                 // ここから無音にして…
+    blackoutBeforeScareSec: 54.5,   // v3：ここから完全な暗転＋無音にして…
     jumpScareSec: 57,               // …この時刻にジャンプスケア（全被験者で固定）
     breathStartSec: 80,             // 残り 10 秒：息を止める指示
     breathThreshold: 0.12,          // これを超える音量は「呼吸音が聞こえる」とみなす
     breathPenalty: 0.04,
+    blackoutBeforeBetrayalSec: 84,  // v3：ここから暗転して…
     betrayalSec: 86.5,              // この時刻に静止していれば裏切り演出
     betrayalStillSec: 2,            // 直前この秒数、静止・無音を続けていることが条件
     betrayalStillM: 0.15,
@@ -169,7 +206,7 @@ const CONFIG = {
     invertCooldownSec: 0.8,
     calmThreshold: 0.15, calmHoldSec: 3, autoCloseSec: 1,
     maxErrors: 20,
-    timeLimitSec: 240,
+    timeLimitSec: 150,              // v3：240 秒 → 150 秒
     finishDelaySec: 2.5,
     bgMinOpacity: 0.12,             // 背景画像（img_error_corrupt）の濃さ：エラー 0 個
     bgMaxOpacity: 0.5,              // エラーが進捗停止の個数に達したときの濃さ
@@ -177,7 +214,30 @@ const CONFIG = {
     panicThreshold: 0.35,           // max(M, V) がこれを超えるとパニック
     panicSpawnFactor: 0.35,         // パニック中はエラーの出現間隔をこの倍率にする
     panicShakePx: 12,               // パニック中に声でも揺れを足す量
-    camWindowEvery: 3               // この数ごとに 1 つ、エラー窓に自分の映像を映す
+    camWindowEvery: 3,              // この数ごとに 1 つ、エラー窓に自分の映像を映す
+    // v3：進捗は「スペースキーを押している」かつ「動いていない」ときだけ進む
+    progressRate: 1.3,              // 進捗 %/秒（動いていないとき）
+    moveStopM: 0.2,                 // M がこれ以上なら進捗が止まる
+    rollbackM: 0.5,                 // M がこれ以上なら進捗が戻る
+    rollbackPerSec: 3,              // 戻る速さ %/秒
+    // v3：特殊な窓（出る時刻は全被験者で固定）
+    chaseTimes: [12, 33, 58, 80],   // カーソルを追いかけてくる窓
+    chaseSpeed: 70,                 // 追いかける速さ px/秒
+    delayTimes: [25, 52],           // 遅れた自分の映像に存在が近づく窓
+    delayEntitySec: 6,              // 存在が近づききるまでの秒数
+    trapTimes: [20, 45, 70],        // × を押すと顔が飛び出す罠の窓
+    // v3：カメラを塞いでやり過ごす脅威
+    coverThreatSec: 60,             // この時刻に暗転 → 脅威
+    coverWindowSec: 8,              // 塞ぐための猶予
+    coverNeedSec: 2,                // この秒数塞げば回避
+    coverFailErrors: 5,             // 失敗するとエラーが増え…
+    coverFailProgress: 10,          // …進捗がこの % 戻る
+    // v3：最終認証（叫ぶ）
+    shoutAtProgress: 90,
+    shoutThreshold: 0.6,            // V がこれ以上の声を…
+    shoutHoldSec: 2,                // …この秒数続ける
+    shoutLimitSec: 25,              // この時間内に叫べなければ失敗
+    echoGain: 0.8                   // Stage 3 のエコーの強さ（echoMaxGain に対する割合）
   }
 };
 
