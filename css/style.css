@@ -429,3 +429,27 @@ table.stats thead th{color:var(--accent)}
 #s2-cursor.is-in{border-color:#fff}
 /* Stage 2 では読み上げを画面上部に寄せ、点の通り道と重ならないようにする */
 #stage2.is-active ~ #echo-voice{top:70px;font-size:19px;padding:6px 20px}
+
+/* =========================================================
+   v3.2：Stage 2 の円を、白黒の背景に埋もれない鮮やかな色にする
+   ・円：鮮やかな水色・太線・黒い縁取り。内側を暗くして背景の白を透かさない
+   ・外れたとき：鮮やかな赤
+   ・点：水色＋黒い縁取り
+   ========================================================= */
+#s2-target{
+  border:4px solid #00e5ff;
+  background:radial-gradient(circle,rgba(0,0,0,.78) 0%,rgba(0,0,0,.62) 70%,rgba(0,0,0,.45) 100%);
+  box-shadow:0 0 0 3px #000,inset 0 0 0 3px #000,0 0 22px 4px rgba(0,229,255,.75);
+}
+#s2-target.is-out{
+  border-color:#ff1f3d;
+  box-shadow:0 0 0 3px #000,inset 0 0 0 3px #000,0 0 22px 4px rgba(255,31,61,.85);
+}
+#s2-dot{width:16px;height:16px;margin:-8px;background:#00e5ff;box-shadow:0 0 0 3px #000,0 0 12px rgba(0,229,255,.9)}
+#s2-target.is-out #s2-dot{background:#ff1f3d;box-shadow:0 0 0 3px #000,0 0 12px rgba(255,31,61,.9)}
+/* 外れたときは「薄くなる点滅」ではなく「光が強弱する点滅」にして、円を見失わないようにする（2Hz） */
+#s2-target.is-out{animation:target-pulse .5s steps(1) infinite}
+@keyframes target-pulse{
+  0%{box-shadow:0 0 0 3px #000,inset 0 0 0 3px #000,0 0 26px 6px rgba(255,31,61,.95)}
+  50%{box-shadow:0 0 0 3px #000,inset 0 0 0 3px #000,0 0 10px 2px rgba(255,31,61,.6)}
+}
