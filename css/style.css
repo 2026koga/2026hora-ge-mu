@@ -407,3 +407,25 @@ table.stats thead th{color:var(--accent)}
 #fake-end.show-face #fake-face,#fake-end.show-face #fake-face-text{opacity:1}
 #fake-face{width:480px;height:360px;image-rendering:pixelated;border:1px solid rgba(255,59,59,.6);box-shadow:0 0 40px rgba(255,59,59,.25)}
 #fake-face-text{font:22px var(--mono);color:var(--ink);letter-spacing:.1em}
+
+/* =========================================================
+   v3.1：Stage 2 の円・点・カーソルを、背景の白い絵に紛れないようにする
+   ========================================================= */
+#stage2{cursor:none}
+#s2-target{
+  z-index:21;
+  border:3px solid var(--accent);
+  background:rgba(0,0,0,.35);
+  box-shadow:0 0 0 2px rgba(0,0,0,.9),inset 0 0 0 2px rgba(0,0,0,.9),0 0 16px rgba(127,224,196,.65);
+}
+#s2-target.is-out{border-color:var(--red);box-shadow:0 0 0 2px rgba(0,0,0,.9),inset 0 0 0 2px rgba(0,0,0,.9),0 0 18px rgba(255,59,59,.8)}
+#s2-dot{width:16px;height:16px;margin:-8px;background:#000;box-shadow:0 0 0 3px #fff,0 0 0 5px #000,0 0 10px rgba(255,255,255,.6)}
+/* プレイヤーのカーソル（黄色の照準＋黒い縁取り） */
+#s2-cursor{position:absolute;width:22px;height:22px;margin:-11px 0 0 -11px;z-index:26;pointer-events:none;display:none;
+  border:2px solid #ffe14d;border-radius:50%;box-shadow:0 0 0 2px #000,inset 0 0 0 2px #000,0 0 10px rgba(255,225,77,.8)}
+#s2-cursor::before,#s2-cursor::after{content:"";position:absolute;background:#ffe14d;box-shadow:0 0 0 1.5px #000}
+#s2-cursor::before{left:50%;top:-9px;width:2px;height:38px;margin-left:-1px}
+#s2-cursor::after{top:50%;left:-9px;height:2px;width:38px;margin-top:-1px}
+#s2-cursor.is-in{border-color:#fff}
+/* Stage 2 では読み上げを画面上部に寄せ、点の通り道と重ならないようにする */
+#stage2.is-active ~ #echo-voice{top:70px;font-size:19px;padding:6px 20px}

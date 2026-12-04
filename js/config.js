@@ -5,7 +5,7 @@
    CONFIG：閾値と係数（予備実験ではここを調整する）
    ========================================================= */
 const CONFIG = {
-  version: '3.0',
+  version: '3.1',
   // v3：アンケート（Google フォーム）。被験者 ID 欄の entry 番号が分かったら idEntry に入れる
   //   例：idEntry: 'entry.123456789' → 開くときに ID が自動入力される
   //   空のままなら、ID をクリップボードにコピーしてからフォームを開く
@@ -154,19 +154,19 @@ const CONFIG = {
     durationSec: 90,                // v2：180 秒 → 90 秒（30 秒 × 3 段階）
     phaseSec: 30,
     baseApproach: 0.7,              // 落ち着いていれば 90 秒時点の接近度
-    radiusStart: 60, radiusEnd: 35, // 追従する円の半径（時間とともに小さくなる）
+    radiusStart: 60, radiusEnd: 40, // 追従する円の半径（時間とともに小さくなる）※v3.1 で最小 35 → 40
     pathAmpX: [200, 250, 300],      // 段階ごとの点の移動幅（横、px）
     pathAmpY: [130, 170, 210],      // 段階ごとの点の移動幅（縦、px）
-    pathFreq: [0.07, 0.10, 0.13],   // 段階ごとの点の速さ（Hz）
+    pathFreq: [0.06, 0.085, 0.11],  // 段階ごとの点の速さ（Hz）※v3.1 で少し遅く
     warpTimes: [9, 17, 26, 37, 45, 63, 70, 76],  // 点が急にワープする時刻（全被験者で固定）
-    warpPhase: 2.4,                 // ワープの大きさ（軌道上で進める量、ラジアン）
-    spikeJumpPhase: 0.9,            // 驚いて体が動いたときに点が跳ぶ量
+    warpPhase: 2.0,                 // ワープの大きさ（軌道上で進める量、ラジアン）※v3.1 で 2.4 → 2.0
+    spikeJumpPhase: 0.7,            // 驚いて体が動いたときに点が跳ぶ量 ※v3.1 で 0.9 → 0.7
     graceSec: 3,                    // 開始直後にカーソル枠外を罰しない時間
     motionThreshold: 0.3,
     motionPenalty: 0.03,            // M × この値 / 秒
     voiceThreshold: 0.3,
     voicePenalty: 0.015,            // / 秒
-    outPenalty: 0.05,               // カーソル枠外 / 秒
+    outPenalty: 0.04,               // カーソル枠外 / 秒 ※v3.1 で 0.05 → 0.04
     outRushPerSec: 1.2,             // 枠外の間、存在が一気に迫る速さ（見た目）
     outRushMax: 0.4,
     outRushDecay: 0.8,

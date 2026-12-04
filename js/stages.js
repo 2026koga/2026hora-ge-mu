@@ -347,6 +347,7 @@ const Stage2 = {
       betrayalChecked: false, betrayalT: 0, recalled: false, bo1: false, bo2: false
     });
     Stage2.moveDot(0);
+    Stage2.drawCursor();
     Stage2.renderEntities(0);
     $('s2-target').classList.remove('is-out');
     $('s2-guide').textContent = 'カーソルを黒い点の円の中に合わせてください';
@@ -390,6 +391,16 @@ const Stage2 = {
     Stage2.ph2 += amount * 0.7;
     FX.tear();
     Recorder.event('target_warp', { cause });
+  },
+
+  // v3.1：絵に紛れないよう、マウスの位置に専用の照準を描く
+  drawCursor() {
+    const el = $('s2-cursor'), m = Game.mouse;
+    el.style.display = m.valid ? 'block' : 'none';
+    if (!m.valid) return;
+    el.style.left = m.x + 'px';
+    el.style.top = m.y + 'px';
+    el.classList.toggle('is-in', Stage2.isCursorInside());
   },
 
   isCursorInside() {
@@ -507,6 +518,7 @@ const Stage2 = {
     }
 
     Stage2.moveDot(dt);
+    Stage2.drawCursor();
     const inGrace = t < C.graceSec;
     const inside = Stage2.isCursorInside();
     let bad = false;
@@ -610,6 +622,7 @@ const Stage2 = {
     FX.glitch(0);
     $('s2-field').classList.remove('warp');
     $('s2-breath').classList.remove('is-on');
+    $('s2-cursor').style.display = 'none';
     Horror.hideBetrayal();
   }
 };
