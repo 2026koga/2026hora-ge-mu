@@ -38,20 +38,22 @@
     <h1>PROTOCOL: ECHO</h1>
     <div class="subtitle">感情反応測定システム ECHO ／ 被験者用端末</div>
     <div class="btn-row">
-      <button class="btn" id="btn-start-full" type="button">実験を開始（TEST 01 → 03）</button>
+      <button class="btn" id="btn-start-full" type="button" disabled>実験を開始（TEST 01 → 03）</button>
     </div>
     <div class="stage-select">
       <span class="dim mono">ステージ選択：</span>
-      <button class="btn small" type="button" data-stage="1">TEST 01</button>
-      <button class="btn small" type="button" data-stage="2">TEST 02</button>
-      <button class="btn small" type="button" data-stage="3">TEST 03</button>
+      <button class="btn small" type="button" data-stage="1" disabled>TEST 01</button>
+      <button class="btn small" type="button" data-stage="2" disabled>TEST 02</button>
+      <button class="btn small" type="button" data-stage="3" disabled>TEST 03</button>
     </div>
     <ul class="notice" id="title-notice">
-      <li>本実験はカメラとマイクを使用します。映像・音声は端末内で数値化するだけで、保存も送信もしません。</li>
-      <li><span class="warn-text">ヘッドホンを着用してください。</span>スピーカーの音をマイクが拾うと正しく測定できません。</li>
-      <li>画面の点滅、不気味な画像、大きな音を含みます。光過敏の方、ホラーが苦手な方は参加しないでください。</li>
-      <li>Esc キー、または画面右上の「一時停止」ボタンでいつでも中断できます。</li>
+      <li><strong>カメラ映像は画面上の演出にのみ使用し、保存・外部送信は一切行いません。</strong>ゲーム中、あなた自身の映像が加工されて画面に映ります。記録されるのは動きと音量の数値だけです。</li>
+      <li><strong class="red-text">強い音や、突然驚かせる演出があります。</strong>画面の点滅（毎秒 3 回以下に制限）、不気味な画像も含みます。光過敏の方、心臓に持病のある方、ホラーが苦手な方は参加しないでください。</li>
+      <li><strong>いつでも中断できます。</strong>Esc キー、または画面右上の「一時停止」ボタンで止め、そのまま終了できます。中断しても不利益はありません。</li>
+      <li><span class="warn-text">ヘッドホンを着用してください。</span>音は上限を設けて再生します。始める前に、ちょうどよい音量に合わせてください。</li>
     </ul>
+    <label class="consent"><input type="checkbox" id="consent-check"> 上記の内容を理解し、実験への参加に同意します</label>
+    <div class="version-tag"><span id="title-version">v2.0</span> ／ <a href="./v1/">旧版（v1.0）</a></div>
     <div class="warn-text" id="title-file-warning" hidden>このページは安全な接続で開かれていないため、カメラ・マイクが使えない可能性があります。ローカルサーバーか GitHub Pages（HTTPS）で開いてください。</div>
   </section>
 
@@ -73,7 +75,16 @@
     <div class="panel center-col">
       <div class="mono dim">CALIBRATION</div>
       <div id="calib-msg">楽な姿勢で静止し、声を出さないでください</div>
-      <video id="calib-preview" muted playsinline autoplay></video>
+      <div class="calib-frame">
+        <video id="calib-preview" muted playsinline autoplay></video>
+        <div class="calib-overlay">
+          <i class="cb c-tl"></i><i class="cb c-tr"></i><i class="cb c-bl"></i><i class="cb c-br"></i>
+          <div class="calib-face"></div>
+          <div class="calib-scan"></div>
+          <div id="calib-readout"></div>
+          <div id="calib-label">被験者を識別中…</div>
+        </div>
+      </div>
       <div id="calib-count">5</div>
       <div id="calib-bar"><i></i></div>
       <div id="calib-warning" hidden>
@@ -102,6 +113,7 @@
     <div class="stage" id="stage1">
       <div id="s1-qnum">Q1 / 8</div>
       <img id="s1-figure" alt="">
+      <canvas id="s1-cam" width="440" height="330"></canvas>
       <div id="s1-question"></div>
       <div id="s1-buttons">
         <button class="btn" id="s1-yes" type="button" disabled>はい</button>
@@ -119,12 +131,15 @@
       </div>
       <div id="s2-target"><div id="s2-dot"></div></div>
       <div id="s2-guide"></div>
+      <div id="s2-phase"></div>
+      <div id="s2-breath">呼吸音を検知しています。息を止めてください<div class="meter"><i id="s2-breath-meter"></i></div></div>
       <div id="s2-timer"></div>
     </div>
     <!-- Stage 3 -->
     <div class="stage" id="stage3">
       <div id="s3-bg"></div>
       <div id="s3-error-layer"></div>
+      <div id="s3-status">被験者を監視中</div>
       <div id="s3-hint">スペースキーを押し続けて強制終了してください</div>
       <div id="s3-progress"><div id="s3-progress-fill"></div><div id="s3-progress-label">強制終了 0.0%</div></div>
     </div>
@@ -133,6 +148,7 @@
     <div id="fx-vignette"></div>
     <div id="fx-glitch"></div>
     <div id="ai-comment"></div>
+    <div id="cam-full"><canvas id="cam-full-canvas" width="640" height="360"></canvas><div id="cam-full-text"></div></div>
     <div id="flash-layer"><img class="subliminal" id="subliminal" alt=""></div>
   </section>
 
@@ -215,9 +231,10 @@
 <canvas id="motion-canvas" width="64" height="48" style="display:none"></canvas>
 <pre id="debug-panel" hidden></pre>
 
-<!-- 読み込み順は変えないこと（config → core → stages → game） -->
+<!-- 読み込み順は変えないこと（config → core → horror → stages → game） -->
 <script src="./js/config.js"></script>
 <script src="./js/core.js"></script>
+<script src="./js/horror.js"></script>
 <script src="./js/stages.js"></script>
 <script src="./js/game.js"></script>
 </body>

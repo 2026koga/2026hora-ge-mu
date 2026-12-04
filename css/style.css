@@ -272,3 +272,79 @@ table.stats thead th{color:var(--accent)}
 @keyframes error-pop{from{transform:scale(.6);opacity:0}to{transform:scale(1);opacity:1}}
 @keyframes corrupt{0%{letter-spacing:.02em;transform:translateX(0)}50%{letter-spacing:.14em;transform:translateX(2px)}}
 @keyframes go-pulse{0%,100%{opacity:.35}50%{opacity:.55}}
+
+/* =========================================================
+   v2 追加分
+   ========================================================= */
+.notice strong{color:var(--ink)}
+.notice strong.red-text{color:var(--red)}
+.consent{display:flex;gap:10px;align-items:center;font-size:15px;cursor:pointer;background:rgba(0,0,0,.72);border:1px solid var(--line);padding:8px 18px}
+.consent input{width:18px;height:18px;accent-color:var(--accent);cursor:pointer}
+.version-tag{position:absolute;right:16px;bottom:12px;font-family:var(--mono);font-size:12px;color:var(--dim)}
+.version-tag a{color:var(--dim)}
+.version-tag a:hover{color:var(--accent)}
+
+/* キャリブレーション：顔に重ねる計測枠 */
+.calib-frame{position:relative;width:360px;height:270px}
+.calib-frame #calib-preview{width:360px;height:270px}
+.calib-overlay{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.cb{position:absolute;width:28px;height:28px;border:2px solid var(--accent)}
+.c-tl{left:8px;top:8px;border-right:none;border-bottom:none}
+.c-tr{right:8px;top:8px;border-left:none;border-bottom:none}
+.c-bl{left:8px;bottom:8px;border-right:none;border-top:none}
+.c-br{right:8px;bottom:8px;border-left:none;border-top:none}
+.calib-face{position:absolute;left:50%;top:45%;width:150px;height:190px;transform:translate(-50%,-50%);border:1px dashed rgba(127,224,196,.85);border-radius:50%;box-shadow:0 0 0 999px rgba(0,0,0,.25)}
+.calib-scan{position:absolute;left:0;right:0;top:0;height:2px;background:rgba(127,224,196,.75);box-shadow:0 0 8px var(--accent);animation:calib-scan 2.2s linear infinite}
+#calib-readout{position:absolute;right:12px;top:12px;font:11px/1.6 var(--mono);color:var(--accent);text-align:right;text-shadow:0 0 4px #000}
+#calib-label{position:absolute;left:12px;bottom:12px;font:12px var(--mono);color:var(--accent);text-shadow:0 0 4px #000}
+@keyframes calib-scan{from{top:0}to{top:100%}}
+
+/* Stage 1：ライブ映像への切り替え */
+#s1-cam{position:absolute;left:50%;top:36px;transform:translateX(-50%);width:440px;height:330px;box-shadow:0 0 40px #000;image-rendering:pixelated;display:none;border:1px solid rgba(255,59,59,.5)}
+#s1-cam.is-on{display:block}
+#s1-figure.is-off{visibility:hidden}
+
+/* 裏切り演出：全画面の自分の映像 */
+#cam-full{position:absolute;inset:0;z-index:60;background:#000;display:none;align-items:flex-end;justify-content:center}
+#cam-full.is-on{display:flex}
+#cam-full canvas{position:absolute;inset:0;width:1280px;height:720px;image-rendering:pixelated}
+#cam-full-text{position:relative;margin-bottom:90px;font:28px var(--mono);color:var(--red);letter-spacing:.12em;text-shadow:0 0 14px #000,0 0 4px #000}
+
+/* Stage 2：段階表示と息止め */
+#s2-phase{position:absolute;left:0;right:0;top:80px;text-align:center;font:600 26px var(--mono);letter-spacing:.3em;color:var(--red);opacity:0;transition:opacity .4s;z-index:6;pointer-events:none}
+#s2-phase.is-show{opacity:1}
+#s2-breath{position:absolute;left:50%;bottom:64px;transform:translateX(-50%);z-index:6;font:18px var(--mono);color:var(--amber);display:none;text-align:center;background:rgba(0,0,0,.6);padding:10px 18px;pointer-events:none}
+#s2-breath.is-on{display:block;border:1px solid var(--amber);box-shadow:0 0 16px rgba(242,179,61,.35)}
+#s2-breath .meter{width:280px;height:6px;background:#1a2220;margin:8px auto 0}
+#s2-breath-meter{display:block;height:100%;width:0;background:var(--accent)}
+#s2-breath-meter.is-loud{background:var(--red)}
+
+/* Stage 3：状態表示と映像入りのエラー窓 */
+#s3-status{position:absolute;left:0;right:0;top:16px;text-align:center;font:600 20px var(--mono);letter-spacing:.12em;z-index:4;color:var(--dim);text-shadow:0 0 8px #000}
+#s3-status.is-panic{color:var(--red);animation:corrupt .3s steps(2) infinite}
+#s3-status.is-stable{color:var(--accent)}
+.error-window.has-cam .error-body{height:auto;padding:0}
+.error-cam{display:block;width:100%;height:110px;image-rendering:pixelated}
+
+/* 即時フィードバック：画面が裂ける */
+#scr-play.tear{animation:tear .32s steps(4) 1}
+@keyframes tear{
+  0%{transform:none;filter:none}
+  25%{transform:translate(-14px,0) skewX(4deg);filter:drop-shadow(6px 0 rgba(255,0,0,.7)) drop-shadow(-6px 0 rgba(0,255,255,.6))}
+  50%{transform:translate(10px,2px) skewX(-3deg)}
+  75%{transform:translate(-6px,-1px) skewX(1deg)}
+  100%{transform:none;filter:none}
+}
+
+/* ジャンプスケア */
+#flash-layer.jumpscare .subliminal{animation:scare-zoom .3s ease-out both}
+@keyframes scare-zoom{from{transform:scale(1.3)}to{transform:scale(1.02)}}
+#scr-play.scare-shake{animation:scare-shake .6s linear 1}
+@keyframes scare-shake{
+  0%,100%{transform:translate(0,0)}
+  10%{transform:translate(-22px,10px)} 20%{transform:translate(20px,-12px)}
+  30%{transform:translate(-16px,-8px)} 40%{transform:translate(14px,12px)}
+  50%{transform:translate(-10px,6px)} 60%{transform:translate(8px,-6px)}
+  70%{transform:translate(-5px,4px)} 80%{transform:translate(3px,-2px)}
+}
+#hud.is-scare,#btn-pause.is-scare{visibility:hidden}

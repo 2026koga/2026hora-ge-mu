@@ -24,11 +24,13 @@ const Game = {
 
   init() {
     Sensors.setup();
+    CamFX.setup();
     Game.scaleApp();
     Game.bindInputs();
     if (location.protocol === 'file:' || !window.isSecureContext) $('title-file-warning').hidden = false;
     if (DEBUG) $('debug-panel').hidden = false;
     HUD.setRecording(false);
+    $('title-version').textContent = 'v' + CONFIG.version;
     Assets.load();
     requestAnimationFrame(Game.loop);
   },
@@ -136,6 +138,13 @@ const Game = {
     const el = t - Game.calibStart;
     $('calib-count').textContent = String(Math.max(0, Math.ceil((D - el) / 1000)));
     $('calib-bar').firstElementChild.style.width = clamp(el / D * 100, 0, 100) + '%';
+    // v2：顔に重ねた計測枠の数値（実測値をそのまま見せ、最初から測られている実感を与える）
+    const rel = Sensors.hasMic ? (Sensors.dB - Sensors.base().dB0) : 0;
+    $('calib-readout').innerHTML =
+      `MOTION ${Sensors.hasCam ? (Sensors.rawMotion * 100).toFixed(1) + '%' : 'N/A'}<br>` +
+      `VOICE ${Sensors.hasMic ? Sensors.dB.toFixed(1) + ' dBFS' : 'N/A'}<br>` +
+      `SUBJECT ${el > 1500 ? 'LOCKED' : 'SEARCHING…'}`;
+    $('calib-label').textContent = el > 1500 ? '被験者を識別しました' : '被験者を識別中…';
     if (el >= D) {
       Game.calibrating = false;
       const b = Sensors.finishCalibration();
@@ -166,6 +175,7 @@ const Game = {
     Game.paused = false;
     Recorder.beginStage(n, Game.attempts[n]);
     FX.reset();
+    Horror.resetStage();
     document.querySelectorAll('.stage').forEach(el => el.classList.toggle('is-active', el.id === 'stage' + n));
     Sound.resume();
     Game.go('play');
@@ -189,8 +199,8 @@ const Game = {
     $('clear-stats').innerHTML = Game.renderStageStats(Recorder.stageMetrics(n));
     $('btn-next').hidden = !(Game.mode === 'full' && n < 3);
     Game.go('clear');
-    Sound.beep(660, 0.15, 0.12);
-    setTimeout(() => Sound.beep(880, 0.2, 0.12), 160);
+    Sound.beep(660, 0.15, 0.05);
+    setTimeout(() => Sound.beep(880, 0.2, 0.05), 160);
   },
 
   gameOver(reason) {
@@ -345,6 +355,17 @@ const Game = {
       html += `<tr><td>TEST 01 反応時間（刺激 1／2／3）</td><td colspan="4" style="text-align:left">${escapeHtml(rr.slice(0, s1.reactions.length).map(r => r[1]).join('／'))}</td></tr>`;
       html += `<tr><td>TEST 01 平均反応時間／反応率</td><td colspan="4" style="text-align:left">${escapeHtml(rr[rr.length - 2][1] + '／' + rr[rr.length - 1][1])}</td></tr>`;
     }
+    const s2 = sum.stages[2];
+    if (s2 && s2.scareShown) {
+      const lat = s2.scareLatency != null ? `${s2.scareLatency} ms` : '反応なし';
+      const peak = `最大 動き ${Math.round((s2.scarePeakM || 0) * 100)}%／音 ${Math.round((s2.scarePeakV || 0) * 100)}%`;
+      html += `<tr><td>TEST 02 ジャンプスケア反応</td><td colspan="4" style="text-align:left">${escapeHtml(lat + '（' + peak + '）')}</td></tr>`;
+    }
+    if (s2 && (s2.breathOkRate != null || s2.betrayal != null)) {
+      const br = s2.breathOkRate != null ? `${Math.round(s2.breathOkRate * 100)} %` : '—';
+      const bt = s2.betrayal ? '発生（静止を維持）' : (s2.betrayal === false ? 'なし' : '—');
+      html += `<tr><td>TEST 02 息止め成功率／裏切り演出</td><td colspan="4" style="text-align:left">${escapeHtml(br + '／' + bt)}</td></tr>`;
+    }
     html += '</tbody></table>';
     return html;
   },
@@ -374,6 +395,11 @@ const Game = {
   bindInputs() {
     const on = (id, fn) => $(id).addEventListener('click', fn);
 
+    // v2：同意のチェックを入れるまで開始できない
+    const startBtns = [$('btn-start-full'), ...document.querySelectorAll('.stage-select button[data-stage]')];
+    const syncConsent = () => startBtns.forEach(b => { b.disabled = !$('consent-check').checked; });
+    $('consent-check').addEventListener('change', syncConsent);
+    syncConsent();
     on('btn-start-full', () => Game.begin('full', 1));
     document.querySelectorAll('.stage-select button[data-stage]').forEach(b => {
       b.addEventListener('click', () => Game.begin('single', Number(b.dataset.stage)));
@@ -453,10 +479,16 @@ const Game = {
         Game.lastTs = t;
         Game.stageTime += dt;
         const s = { M: Sensors.M, V: Sensors.V, dB: Sensors.dB, raw: Sensors.rawMotion };
+        Horror.update(dt, s);
         st.update(dt, s);
         if (Game.state === 'play' && !Game.paused) {
           anomaly = st.getAnomaly();
-          spikes.forEach(sp => { Recorder.event('spike', sp); HUD.flash(t); });
+          spikes.forEach(sp => {
+            Recorder.event('spike', sp);
+            HUD.flash(t);
+            Horror.onSpike(sp);                 // v2：画面を裂いて赤文字で指摘
+            if (st.onSpike) st.onSpike(sp);     // v2：Stage 2 では点が跳ぶ
+          });
           Game.sampleClock += dt;
           const step = CONFIG.record.sampleIntervalMs / 1000;
           while (Game.sampleClock >= step) {
@@ -469,7 +501,10 @@ const Game = {
         anomaly = st.getAnomaly();
       }
     }
-    if (Sensors.ready) HUD.update(t, anomaly);
+    if (Sensors.ready) {
+      HUD.update(t, anomaly);
+      CamFX.update(t);
+    }
     if (DEBUG) Game.updateDebug();
     requestAnimationFrame(Game.loop);
   },
@@ -480,6 +515,7 @@ const Game = {
       `state=${Game.state} stage=${Game.stage} paused=${Game.paused} fps=${Game.fps.toFixed(0)}\n` +
       `cam=${Sensors.hasCam} mic=${Sensors.hasMic}\n` +
       `raw=${Sensors.rawMotion.toFixed(3)} ema=${Sensors.emaMotion.toFixed(3)} M=${Sensors.M.toFixed(3)}\n` +
+      `Mc=${Sensors.Mc.toFixed(3)} Me=${Sensors.Me.toFixed(3)}（中央／背景）\n` +
       `dB=${Sensors.dB.toFixed(1)} V=${Sensors.V.toFixed(3)}\n` +
       `baseline=${b ? JSON.stringify({ muM: b.muM, sigmaM: b.sigmaM, dB0: b.dB0 }) : '(未測定)'}\n` +
       `stageTime=${Game.stageTime.toFixed(1)}\n` +

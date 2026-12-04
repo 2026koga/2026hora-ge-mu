@@ -67,6 +67,7 @@ const Assets = {
     $('subliminal').src = Assets.urls.subliminal;
     document.querySelectorAll('.s2-entity').forEach(img => { img.src = Assets.urls.entity; });
     $('go-entity').src = Assets.urls.entity;
+    CamFX.setEntity(Assets.urls.entity);
     if (Assets.urls.error) $('s3-bg').style.backgroundImage = `url("${Assets.urls.error}")`;
 
     // 画面背景（読み込みに失敗した画像は使わず、従来の見た目のままにする）
@@ -177,7 +178,14 @@ const Sound = {
 
     Sound.master = ctx.createGain();
     Sound.master.gain.value = CONFIG.sound.masterGain;
-    Sound.master.connect(ctx.destination);
+    // v2：音量の上限（リミッター）。ジャンプスケアなどの大きな音もここで圧縮する
+    const lim = ctx.createDynamicsCompressor();
+    lim.threshold.value = CONFIG.sound.limiterThresholdDb;
+    lim.knee.value = 0;
+    lim.ratio.value = CONFIG.sound.limiterRatio;
+    lim.attack.value = 0.003;
+    lim.release.value = 0.25;
+    Sound.master.connect(lim).connect(ctx.destination);
 
     const len = ctx.sampleRate;
     const buf = ctx.createBuffer(1, len, ctx.sampleRate);
@@ -282,6 +290,8 @@ const Sensors = {
   rawMotion: 0,
   emaMotion: 0,
   M: 0,
+  // v2：中央（本人）と端（背景）の動き
+  rawMc: 0, rawMe: 0, emaMc: 0, emaMe: 0, Mc: 0, Me: 0,
   dBInst: -100,
   dB: -100,
   V: 0,
@@ -391,14 +401,28 @@ const Sensors = {
     const x0 = Math.floor(W * C.roi.left), x1 = Math.ceil(W * C.roi.right);
     const y0 = Math.floor(H * C.roi.top), y1 = Math.ceil(H * C.roi.bottom);
     const prev = Sensors.prevLuma, thr = C.pixelDiffThreshold, hadPrev = Sensors.hasPrev;
-    let changed = 0, count = 0;
+    // v2：中央（本人）と端（背景）の範囲
+    const cr = C.centerRoi;
+    const cx0 = Math.floor(W * cr.left), cx1 = Math.ceil(W * cr.right), cy0 = Math.floor(H * cr.top), cy1 = Math.ceil(H * cr.bottom);
+    const ex0 = Math.floor(W * C.edgeSide), ex1 = Math.ceil(W * (1 - C.edgeSide));
+    const eyTop = Math.ceil(H * C.edgeTop), eyBottom = Math.ceil(H * C.edgeBottom);
+    let changed = 0, count = 0, cChanged = 0, cCount = 0, eChanged = 0, eCount = 0;
     for (let i = 0, p = 0, n = W * H; i < n; i++, p += 4) {
       const luma = (0.299 * d[p] + 0.587 * d[p + 1] + 0.114 * d[p + 2]) | 0;
       if (hadPrev) {
         const px = i % W, py = (i / W) | 0;
+        const diff = Math.abs(luma - prev[i]) > thr;
         if (px >= x0 && px < x1 && py >= y0 && py < y1) {
           count++;
-          if (Math.abs(luma - prev[i]) > thr) changed++;
+          if (diff) changed++;
+        }
+        if (px >= cx0 && px < cx1 && py >= cy0 && py < cy1) {
+          cCount++;
+          if (diff) cChanged++;
+        }
+        if (py < eyBottom && (px < ex0 || px >= ex1 || py < eyTop)) {
+          eCount++;
+          if (diff) eChanged++;
         }
       }
       prev[i] = luma;
@@ -408,9 +432,22 @@ const Sensors = {
     Sensors.emaMotion = ema(Sensors.emaMotion, Sensors.rawMotion, C.emaAlpha);
     const b = Sensors.base();
     Sensors.M = clamp((Sensors.emaMotion - b.muM - C.sigmaK * b.sigmaM) / C.motionFullScale, 0, 1);
+    Sensors.rawMc = cCount ? cChanged / cCount : 0;
+    Sensors.rawMe = eCount ? eChanged / eCount : 0;
+    Sensors.emaMc = ema(Sensors.emaMc, Sensors.rawMc, C.emaAlpha);
+    Sensors.emaMe = ema(Sensors.emaMe, Sensors.rawMe, C.emaAlpha);
+    const D = CONFIG.calibration.defaults;
+    const muMc = b.muMc != null ? b.muMc : D.muMc, sgMc = b.sigmaMc != null ? b.sigmaMc : D.sigmaMc;
+    const muMe = b.muMe != null ? b.muMe : D.muMe, sgMe = b.sigmaMe != null ? b.sigmaMe : D.sigmaMe;
+    Sensors.Mc = clamp((Sensors.emaMc - muMc - C.sigmaK * sgMc) / C.motionFullScale, 0, 1);
+    Sensors.Me = clamp((Sensors.emaMe - muMe - C.sigmaK * sgMe) / C.motionFullScale, 0, 1);
     Sensors.motionFresh = true;
     const cal = Sensors.calib;
-    if (cal && !cal.done && t - cal.start >= CONFIG.calibration.discardMs) cal.m.push(Sensors.emaMotion);
+    if (cal && !cal.done && t - cal.start >= CONFIG.calibration.discardMs) {
+      cal.m.push(Sensors.emaMotion);
+      cal.mc.push(Sensors.emaMc);
+      cal.me.push(Sensors.emaMe);
+    }
   },
 
   analyzeAudio(t) {
@@ -457,7 +494,7 @@ const Sensors = {
 
   startCalibration() {
     Sensors.baseline = null;
-    Sensors.calib = { start: now(), m: [], db: [], done: false };
+    Sensors.calib = { start: now(), m: [], mc: [], me: [], db: [], done: false };
   },
 
   finishCalibration() {
@@ -473,11 +510,18 @@ const Sensors = {
       muM = D.muM; sigmaM = D.sigmaM;
     }
     if (Sensors.hasMic && c.db.length) dB0 = mean(c.db);
+    const stats = a => {
+      if (!a.length) return [D.muMc, D.sigmaMc];
+      const m = mean(a);
+      return [m, Math.sqrt(mean(a.map(x => (x - m) * (x - m))))];
+    };
+    const [muMc, sigmaMc] = stats(c.mc), [muMe, sigmaMe] = stats(c.me);
     const unstable = (Sensors.hasCam && muM > CONFIG.calibration.unstableMotionMu) ||
                      (Sensors.hasMic && dB0 > CONFIG.calibration.unstableDb0);
     Sensors.baseline = {
       muM: +muM.toFixed(5), sigmaM: +sigmaM.toFixed(5), dB0: +dB0.toFixed(2),
       unstable, motionSamples: c.m.length, audioSamples: c.db.length,
+      muMc: +muMc.toFixed(5), sigmaMc: +sigmaMc.toFixed(5), muMe: +muMe.toFixed(5), sigmaMe: +sigmaMe.toFixed(5),
       calibratedAt: new Date().toISOString()
     };
     return Sensors.baseline;
@@ -533,7 +577,10 @@ const Recorder = {
       dB: +s.dB.toFixed(2),
       dBRel: Sensors.hasMic ? +(s.dB - b.dB0).toFixed(2) : 0,
       V: +s.V.toFixed(4),
-      anomaly: Math.round(anomaly)
+      anomaly: Math.round(anomaly),
+      // v2 で追加（v1 の項目はそのまま）
+      Mc: +Sensors.Mc.toFixed(4),
+      Me: +Sensors.Me.toFixed(4)
     });
   },
 
@@ -590,6 +637,18 @@ const Recorder = {
       pauses: st.pauses,
       pausedMs: Math.round(st.pausedMs)
     };
+    if (n === 2) {
+      // v2：ジャンプスケアへの反応・息止め・裏切り演出
+      const js = st.events.filter(e => e.type === 'jumpscare_reaction').pop();
+      res.scareLatency = js ? js.latencyMs : null;
+      res.scarePeakM = js ? js.peakM : null;
+      res.scarePeakV = js ? js.peakV : null;
+      res.scareShown = st.events.some(e => e.type === 'jumpscare');
+      const bh = st.events.filter(e => e.type === 'breath_hold').pop();
+      res.breathOkRate = bh ? bh.okRate : null;
+      const bt = st.events.filter(e => e.type === 'betrayal').pop();
+      res.betrayal = bt ? bt.triggered : null;
+    }
     if (n === 1) {
       const last = {};
       st.events.filter(e => e.type === 'reaction').forEach(e => { last[e.stim] = e; });
@@ -648,17 +707,24 @@ const Recorder = {
     else lines.push('驚愕スパイクは少なく、情動は比較的安定していました。');
 
     if (T.maxDbRel >= 25) lines.push('発声を伴う強い情動反応が記録されています。');
+    const s2 = sum.stages[2];
+    if (s2 && s2.scareShown) {
+      if (s2.scareLatency != null) lines.push(`突然の刺激に対し、${s2.scareLatency} ms で身体が反応しました。`);
+      else lines.push('突然の刺激にも、身体の反応は検出されませんでした。');
+    }
+    if (s2 && s2.betrayal) lines.push('被験者は静止を保ちました。――それが、見つかった理由です。');
     lines.push('――ECHO は引き続き、あなたを観測します。');
     return lines;
   },
 
   toCSV() {
-    const rows = ['subject_id,stage,attempt,t_ms,raw_motion,M,dB,dB_rel,V,anomaly'];
+    // v1 の列はそのままの順番で残し、v2 の列は末尾に追加する
+    const rows = ['subject_id,stage,attempt,t_ms,raw_motion,M,dB,dB_rel,V,anomaly,M_center,M_edge,version'];
     [1, 2, 3].forEach(n => {
       const st = Recorder.stages[n];
       if (!st) return;
       st.samples.forEach(s => {
-        rows.push([Recorder.subjectId, n, st.attempt, s.t, s.raw, s.M, s.dB, s.dBRel, s.V, s.anomaly].join(','));
+        rows.push([Recorder.subjectId, n, st.attempt, s.t, s.raw, s.M, s.dB, s.dBRel, s.V, s.anomaly, s.Mc, s.Me, CONFIG.version].join(','));
       });
     });
     return '﻿' + rows.join('\r\n');
@@ -673,6 +739,7 @@ const Recorder = {
     });
     return JSON.stringify({
       subjectId: Recorder.subjectId,
+      version: CONFIG.version,
       createdAt: Recorder.createdAt,
       exportedAt: new Date().toISOString(),
       mode: Game.mode,
@@ -894,6 +961,22 @@ const FX = {
     document.querySelectorAll('.stage').forEach(s => s.classList.remove('glitch', 'glitch-strong'));
     $('app').classList.remove('invert-flash', 'fade-black');
     $('flash-layer').classList.remove('is-on');
+    // v2：カメラ映像・心拍・裏切り演出を片付ける
+    if (typeof Horror !== 'undefined') Horror.stopAll();
+    if (typeof CamFX !== 'undefined') CamFX.clear();
+    $('s1-cam').classList.remove('is-on');
+    $('s1-figure').classList.remove('is-off');
+  },
+
+  // v2：反応した瞬間に画面を裂く（短い 1 回の動きなので、明るさの点滅にはしない）
+  tear() {
+    const el = $('scr-play');
+    el.classList.remove('tear');
+    void el.offsetWidth;
+    el.classList.add('tear');
+    clearTimeout(FX.tearTimer);
+    FX.tearTimer = setTimeout(() => el.classList.remove('tear'), 340);
+    $('fx-glitch').style.opacity = '0.9';
   },
 
   canFlash(t) {
