@@ -36,27 +36,26 @@ const Assets = {
     });
   },
 
+  // 写真ファイルは常にそのまま使う。読み込みに時間がかかっても待ち続け、
+  // 代わりの絵に切り替えるのは「ファイルが見つからない・壊れている」ときだけ
+  // （以前は 5 秒で打ち切っていたため、回線が遅いと写真が代わりの絵に置き換わっていた）
   async load() {
     const names = Object.keys(ASSETS);
-    const results = {};
-    names.forEach(n => { results[n] = false; });
-    const all = Promise.all(names.map(n => Assets.loadOne(n).then(r => { results[n] = r.ok; })));
-    const timeout = new Promise(r => setTimeout(r, CONFIG.assets.timeoutMs));
-    await Promise.race([all, timeout]);
-    names.forEach(n => {
-      Assets.ok[n] = results[n];
-      if (!results[n]) {
-        Assets.failed.push(ASSETS[n].file);
-        console.warn('[ECHO] 画像の読み込みに失敗しました（代替表示を使用）: ' + ASSETS[n].file);
-      }
-    });
-    Assets.applyFallbacks();
+    names.forEach(n => { Assets.ok[n] = true; });
+    Assets.applyFallbacks();   // まず写真ファイルを設定する（読み込めた順に表示される）
+    await Promise.all(names.map(n => Assets.loadOne(n).then(r => {
+      if (r.ok) return;
+      Assets.ok[n] = false;
+      Assets.failed.push(ASSETS[n].file);
+      console.warn('[ECHO] 画像ファイルが見つからないため代替表示を使います: ' + ASSETS[n].file);
+      Assets.applyFallbacks();
+    })));
   },
 
   applyFallbacks() {
     const app = $('app');
     if (Assets.ok.bg) app.style.backgroundImage = `url("${ASSETS.bg.file}")`;
-    else app.classList.add('fallback-bg');
+    else { app.style.backgroundImage = ''; app.classList.add('fallback-bg'); }
 
     Assets.urls.rorschach = Assets.ok.rorschach ? ASSETS.rorschach.file : Assets.drawRorschachFallback();
     Assets.urls.subliminal = Assets.ok.subliminal ? ASSETS.subliminal.file : Assets.drawSubliminalFallback();
@@ -69,7 +68,7 @@ const Assets = {
     $('go-entity').src = Assets.urls.entity;
     CamFX.setEntity(Assets.urls.entity);
     $('s3-threat-entity').src = Assets.urls.entity;
-    if (Assets.urls.error) $('s3-bg').style.backgroundImage = `url("${Assets.urls.error}")`;
+    $('s3-bg').style.backgroundImage = Assets.urls.error ? `url("${Assets.urls.error}")` : '';
 
     // 画面背景（読み込みに失敗した画像は使わず、従来の見た目のままにする）
     ['title', 'eye', 'pause', 'chair', 'report', 'shutdown'].forEach(k => { Assets.urls[k] = Assets.ok[k] ? ASSETS[k].file : null; });
@@ -79,11 +78,12 @@ const Assets = {
     Assets.setBg($('scr-result'), Assets.urls.report, 'linear-gradient(rgba(0,0,0,.8),rgba(0,0,0,.8))');
     // CSS 変数の url() は style.css の場所を基準に解釈されるため、完全な URL にして渡す
     if (Assets.urls.shutdown) $('app').style.setProperty('--shutdown-img', `url("${new URL(Assets.urls.shutdown, location.href).href}")`);
+    else $('app').style.removeProperty('--shutdown-img');
   },
 
   // 暗くするグラデーション（dim）を重ねて、画面の背景に画像を敷く
   setBg(el, url, dim) {
-    if (!url) return;
+    if (!url) { el.style.backgroundImage = ''; return; }
     el.style.backgroundImage = `${dim},url("${url}")`;
     el.style.backgroundSize = 'cover';
     el.style.backgroundPosition = 'center';

@@ -41,8 +41,8 @@ const Assets = {
     const results = {};
     names.forEach(n => { results[n] = false; });
     const all = Promise.all(names.map(n => Assets.loadOne(n).then(r => { results[n] = r.ok; })));
-    const timeout = new Promise(r => setTimeout(r, CONFIG.assets.timeoutMs));
-    await Promise.race([all, timeout]);
+    // 写真ファイルは読み込み終わるまで待つ（5 秒で打ち切ると、回線が遅いとき写真が代わりの絵に置き換わるため）
+    await all;
     names.forEach(n => {
       Assets.ok[n] = results[n];
       if (!results[n]) {
