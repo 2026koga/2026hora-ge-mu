@@ -453,3 +453,43 @@ table.stats thead th{color:var(--accent)}
   0%{box-shadow:0 0 0 3px #000,inset 0 0 0 3px #000,0 0 26px 6px rgba(255,31,61,.95)}
   50%{box-shadow:0 0 0 3px #000,inset 0 0 0 3px #000,0 0 10px 2px rgba(255,31,61,.6)}
 }
+
+/* =========================================================
+   v4：制限時間内のスコア表示
+   ========================================================= */
+.time-note{font-family:var(--mono);font-size:13px;color:var(--amber);letter-spacing:.05em}
+#s2-timer{display:none}   /* 残り時間はスコア欄にまとめる */
+
+/* プレイ中：残り時間と現在スコア */
+#score-panel{position:absolute;right:20px;top:118px;z-index:32;min-width:200px;text-align:right;font-family:var(--mono);
+  background:rgba(0,0,0,.72);border:1px solid var(--line);border-right:3px solid #00e5ff;padding:8px 14px;pointer-events:none}
+.sp-time{font-size:15px;color:var(--ink)}
+.sp-score{font-size:13px;color:var(--dim);margin-top:2px}
+.sp-score b{font-size:30px;color:#00e5ff;font-weight:600;margin:0 4px}
+.sp-score span{font-size:13px}
+
+/* クリア画面のスコア */
+#clear-score{text-align:center}
+.cs-label{font:13px var(--mono);color:var(--dim);letter-spacing:.3em}
+.cs-num{font:600 64px/1 var(--mono);color:#00e5ff;text-shadow:0 0 18px rgba(0,229,255,.4)}
+.cs-num span{font-size:20px;color:var(--dim)}
+.cs-detail{font:12px var(--mono);color:var(--dim);margin-top:6px;max-width:640px}
+
+/* リザルト：総合スコアと各ステージ */
+#result-score{display:grid;grid-template-columns:300px repeat(3,1fr);gap:12px;align-items:stretch}
+.rs-total,.rs-card{background:rgba(4,7,8,.85);border:1px solid var(--line);padding:10px 14px}
+.rs-total{border-left:4px solid #00e5ff}
+.rs-label,.rs-name{font:12px var(--mono);color:var(--dim);letter-spacing:.2em}
+.rs-big{font:600 56px/1 var(--mono);color:#fff}
+.rs-big span{font-size:18px;color:var(--dim)}
+.rs-rank{font:16px var(--mono);color:var(--dim);margin-top:4px}
+.rs-rank b{font-size:34px;margin-left:6px;color:#00e5ff}
+.rank-S .rs-rank b{color:#ffe14d}.rank-A .rs-rank b{color:#00e5ff}.rank-B .rs-rank b{color:var(--accent)}
+.rank-C .rs-rank b{color:var(--amber)}.rank-D .rs-rank b{color:var(--red)}
+.rs-sum{font:12px var(--mono);color:var(--dim)}
+.rs-num{font:600 40px/1.1 var(--mono);color:#00e5ff}
+.rs-num span{font-size:14px;color:var(--dim)}
+.rs-detail{font:11px/1.5 var(--mono);color:var(--dim);margin-top:4px}
+#clear-score{margin-top:4px}
+#scr-clear .panel{gap:12px}
+.cs-num{font-size:56px}

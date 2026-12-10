@@ -196,6 +196,8 @@ const Game = {
       return;
     }
     $('clear-title').textContent = `TEST 0${n} 完了`;
+    const cm = Recorder.stageMetrics(n);
+    $('clear-score').innerHTML = `<div class="cs-label">SCORE</div><div class="cs-num">${cm.score}<span> / 100</span></div><div class="cs-detail">${escapeHtml(Game.scoreDetailText(n, cm.scoreDetail))}</div>`;
     $('clear-stats').innerHTML = Game.renderStageStats(Recorder.stageMetrics(n));
     $('btn-next').hidden = !(Game.mode === 'full' && n < 3);
     Game.go('clear');
@@ -303,6 +305,7 @@ const Game = {
     const sum = Recorder.summary();
     $('result-id').textContent = Recorder.subjectId;
     $('result-stats').innerHTML = Game.renderResultTable(sum);
+    $('result-score').innerHTML = Game.renderResultScore(sum);
     $('result-comment').innerHTML =
       Recorder.buildComment(sum).map(l => `<div>${escapeHtml(l)}</div>`).join('') +
       '<div class="fiction">※ 本評価はフィクションです。医学的・心理学的な診断ではありません。</div>';
@@ -373,8 +376,49 @@ const Game = {
     note.hidden = false;
   },
 
+  // v4：スコアの内訳を一行で
+  scoreDetailText(n, d) {
+    if (!d) return '';
+    if (n === 1) return `回答 ${d.answered}/${d.questions}（${d.completion} 点）＋ 安定度 ${d.stability} 点`;
+    if (n === 2) return `追従 ${d.trackRate}%（${d.track} 点）＋ 息止め ${d.breathRate}%（${d.breath} 点）− 動き ${d.penalty} 点`;
+    const cover = { covered: '成功', skipped: '対象外', failed: '失敗' }[d.cover] || '—';
+    return `進捗 ${d.progress}%（${d.progressPts} 点）＋ 撃退 ${d.closed} 個（${d.closedPts} 点）＋ 防御 ${cover}（${d.coverPts} 点）＋ 早期達成 ${d.timePts} 点`;
+  },
+
+  // v4：リザルト上部の大きなスコア表示
+  renderResultScore(sum) {
+    const T = sum.total;
+    const cards = [1, 2, 3].map(n => {
+      const m = sum.stages[n];
+      return `<div class="rs-card"><div class="rs-name">TEST 0${n}</div><div class="rs-num">${m ? m.score : '—'}<span>/100</span></div>` +
+        `<div class="rs-detail">${m ? escapeHtml(Game.scoreDetailText(n, m.scoreDetail)) : '未実施'}</div></div>`;
+    }).join('');
+    return `<div class="rs-total rank-${T.rank}"><div class="rs-label">総合スコア</div><div class="rs-big">${T.score100}<span> / 100</span></div>` +
+      `<div class="rs-rank">RANK <b>${T.rank}</b></div><div class="rs-sum">合計 ${T.score} / ${T.scoreMax}</div></div>${cards}`;
+  },
+
+  // v4：プレイ中の「残り時間」と「現在スコア」
+  updateScorePanel(t) {
+    if (t - (Game.lastScoreUpdate || 0) < 250) return;
+    Game.lastScoreUpdate = t;
+    const n = Game.stage, m = Recorder.stageMetrics(n);
+    if (!m) return;
+    let time;
+    if (n === 1) {
+      const left = Math.max(0, Math.ceil(CONFIG.stage1.questionLimitSec - Stage1.qTime));
+      time = `Q${Stage1.idx + 1}/${CONFIG.stage1.questions.length}　残り ${left} 秒`;
+    } else if (n === 2) {
+      time = `残り ${Math.max(0, Math.ceil(CONFIG.stage2.durationSec - Stage2.t))} 秒`;
+    } else {
+      time = `残り ${Math.max(0, Math.ceil(CONFIG.stage3.timeLimitSec - Stage3.t))} 秒`;
+    }
+    $('sp-time').textContent = time;
+    $('sp-score').textContent = m.score;
+  },
+
   statRows() {
     return [
+      ['スコア', m => m.scoreMax ? `${m.score} / ${m.scoreMax}` : `${m.score} / 100`],
       ['結果', m => TEXT.outcome[m.outcome] || m.outcome],
       ['クリア時間（中断除く）', m => fmtMs(m.timeMs)],
       ['最大音量', m => Sensors.hasMic ? fmtDb(m.maxDbRel) : 'N/A'],
@@ -566,6 +610,7 @@ const Game = {
             Recorder.sample(s, anomaly);
           }
           FX.applyShake();
+          Game.updateScorePanel(t);   // v4
         }
       } else {
         anomaly = st.getAnomaly();

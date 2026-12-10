@@ -229,6 +229,7 @@ const Stage1 = {
     Recorder.event('answer', { q: Stage1.idx + 1, answer, rtMs: Math.round(Stage1.qTime * 1000), kind: q.kind || null });
     if (q.kind === 'alone') Stage1.alone = answer;
     Stage1.timeouts = 0;
+    if (Recorder.current) Recorder.current.live.answered = (Recorder.current.live.answered || 0) + 1;   // v4：スコア用
     Sound.beep(880, 0.04, 0.03);
     if (Stage1.idx === CONFIG.stage1.questions.length - 1) {
       FX.showComment('回答に関わらず、テストは続行されます。', null, 0, 2500);
@@ -264,14 +265,9 @@ const Stage1 = {
   },
 
   onTimeout() {
-    const C = CONFIG.stage1;
+    // v4：時間内に必ず終わるよう、無回答が続いても失敗にせず次の問へ進む
     Recorder.event('answer', { q: Stage1.idx + 1, timeout: true });
     Stage1.timeouts++;
-    if (Stage1.timeouts >= C.maxConsecutiveTimeouts) {
-      Stage1.phase = 'done';
-      Game.gameOver('無回答が 3 問連続しました。被験者の離席を検知。');
-      return;
-    }
     FX.showComment('回答がありません。', null, 0, 1500);
     Stage1.finishQuestion();
   },
@@ -344,7 +340,7 @@ const Stage2 = {
       t: 0, penalty: 0, approach: 0, rush: 0, outTime: 0, calm: 0, still: 0, glitchLv: 0,
       ph1: 0, ph2: 0, radius: C.radiusStart, noiseClock: 0, phaseNo: 0, warpIdx: 0, sfxIdx: 0,
       silent: false, scared: false, breath: false, breathSamples: 0, breathOk: 0,
-      betrayalChecked: false, betrayalT: 0, recalled: false, bo1: false, bo2: false
+      betrayalChecked: false, betrayalT: 0, recalled: false, bo1: false, bo2: false, reached: false
     });
     Stage2.moveDot(0);
     Stage2.drawCursor();
@@ -553,6 +549,12 @@ const Stage2 = {
     }
     $('s2-target').classList.toggle('is-out', !inside);
     FX.vignette(!inside && !inGrace ? 0.8 : Stage2.approach * 0.4);
+    // v4：スコア用に、円の中にいられた時間を数える（開始直後の猶予と暗転中は除く）
+    if (!inGrace && Recorder.current) {
+      const lv = Recorder.current.live;
+      lv.eligibleMs = (lv.eligibleMs || 0) + dt * 1000;
+      if (inside) lv.insideMs = (lv.insideMs || 0) + dt * 1000;
+    }
 
     // 残り 10 秒：息を止める
     if (t >= C.breathStartSec) {
@@ -571,6 +573,7 @@ const Stage2 = {
       } else {
         Stage2.breathOk++;
       }
+      if (Recorder.current) { Recorder.current.live.breathOk = Stage2.breathOk; Recorder.current.live.breathSamples = Stage2.breathSamples; }
       $('s2-breath-meter').style.width = Math.min(100, s.V / Math.max(0.01, C.breathThreshold) * 50) + '%';
       $('s2-breath-meter').classList.toggle('is-loud', loud);
     }
@@ -590,10 +593,11 @@ const Stage2 = {
     $('s2-timer').textContent = `残り ${Math.max(0, Math.ceil(C.durationSec - t))} 秒`;
     $('s2-guide').textContent = inGrace ? 'カーソルを黒い点の円の中に合わせてください' : '';
 
-    if (Stage2.approach >= 1) {
-      Stage2.finishBreath();
-      Game.gameOver('存在が中央に到達しました。あなたは目を逸らしました。');
-      return;
+    // v4：存在が中央に届いても失敗にせず、時間まで続ける（スコアが下がる）
+    if (Stage2.approach >= 1 && !Stage2.reached) {
+      Stage2.reached = true;
+      FX.showComment('存在が中央に到達しました。', null, 0, 2500);
+      Recorder.event('entity_reached', {});
     }
 
     if (t >= C.durationSec) {
@@ -714,6 +718,7 @@ const Stage3 = {
 
   spawnError() {
     const C = CONFIG.stage3;
+    if (Stage3.errors.length >= C.maxErrors) return;   // v4：上限に達しても失敗にせず、それ以上は増やさない
     Stage3.normalSpawned++;
     const withCam = Sensors.hasCam && Stage3.normalSpawned % C.camWindowEvery === 0;
     if (withCam) {
@@ -757,6 +762,7 @@ const Stage3 = {
     w.remove();
     if (byUser) {
       Stage3.closed++;
+      if (Recorder.current) Recorder.current.live.closed = Stage3.closed;   // v4：スコア用
       Sound.beep(300, 0.04, 0.03);
       if (w._trap != null) Stage3.trap(w._trap);
     }
@@ -816,6 +822,7 @@ const Stage3 = {
       if (!Sensors.hasCam) {
         Stage3.threat = { state: 'done' };
         Recorder.event('cover_threat_result', { result: 'skipped' });
+      if (Recorder.current) Recorder.current.live.cover = 'skipped';
         return;
       }
       Stage3.threat = { state: 'blackout', t0: Stage3.t, cover: 0 };
@@ -845,6 +852,7 @@ const Stage3 = {
       th.state = 'done';
       $('s3-threat').classList.remove('is-on');
       Recorder.event('cover_threat_result', { result: 'covered', coverMs: Math.round(th.cover * 1000), timeMs: Math.round((Stage3.t - th.t0) * 1000) });
+      if (Recorder.current) Recorder.current.live.cover = 'covered';
       FX.showComment('……見えなくなれば、いなくなると思いましたか？', null, 0, 3000);
       return;
     }
@@ -855,6 +863,7 @@ const Stage3 = {
       for (let i = 0; i < C.coverFailErrors; i++) Stage3.spawnError();
       Stage3.progress = Math.max(0, Stage3.progress - C.coverFailProgress);
       Recorder.event('cover_threat_result', { result: 'failed', coverMs: Math.round(th.cover * 1000) });
+      if (Recorder.current) Recorder.current.live.cover = 'failed';
       FX.showComment('見てしまいましたね。', null, 0, 2500);
     }
   },
@@ -863,7 +872,9 @@ const Stage3 = {
     const C = CONFIG.stage3, H = CONFIG.horror;
     const sh = Stage3.shout;
     if (!sh) {
-      if (Stage3.progress < C.shoutAtProgress) return;
+      // v4：叫びは設定で切り替え。使う場合は「進捗 90%」か「時間切れ」で移る
+      if (!C.shoutEnabled) return false;
+      if (Stage3.progress < C.shoutAtProgress && Stage3.t < C.timeLimitSec) return false;
       // 脅威の途中なら打ち切る
       if (Stage3.threat && Stage3.threat.state !== 'done') {
         if (Stage3.threat.state === 'blackout') Horror.setBlackout(false);
@@ -921,11 +932,29 @@ const Stage3 = {
       peakDbRel: isFinite(sh.peakDb) ? +sh.peakDb.toFixed(1) : null,
       timeMs: Math.round((Stage3.t - sh.t0) * 1000)
     });
-    if (!success) {
-      Game.gameOver('認証に失敗しました。ECHO は停止を拒否しました。');
-      return;
+    // v4：叫べなくても失敗にせず、そのまま終了する（スコアは進捗のまま）
+    if (success) Stage3.progress = 100;
+    Stage3.finish(success ? 'shout_success' : 'shout_fail');
+  },
+
+  // v4：TEST 03 を終える（完了・時間切れ・叫びの結果のどれでも、必ずここを通る）
+  finish(reason) {
+    const C = CONFIG.stage3;
+    if (Stage3.finishing) return;
+    const remain = Math.max(0, C.timeLimitSec - Stage3.t);
+    const early = reason === 'complete';
+    if (Recorder.current) {
+      const lv = Recorder.current.live;
+      lv.progress = +Stage3.progress.toFixed(1);
+      lv.closed = Stage3.closed;
+      lv.earlyRemainSec = early ? +remain.toFixed(2) : 0;
+      lv.reason = reason;
     }
-    Stage3.progress = 100;
+    Recorder.event('stage3_end', { reason, progress: +Stage3.progress.toFixed(1), remainSec: +remain.toFixed(2), closed: Stage3.closed });
+    if (Horror.blackoutOn) Horror.setBlackout(false);
+    $('s3-threat').classList.remove('is-on');
+    $('s3-shout').classList.remove('is-on');
+    Stage3.removeAll();
     Stage3.renderProgress('');
     Stage3.finishing = true;
     Stage3.finishT = CONFIG.stage3.finishDelaySec;
@@ -1021,7 +1050,7 @@ const Stage3 = {
     } else if (Stage3.holding && s.M >= C.moveStopM) {
       note = '動きを検知：進捗停止';
     } else if (Stage3.holding) {
-      Stage3.progress = Math.min(C.shoutAtProgress, Stage3.progress + C.progressRate * errF * dt);
+      Stage3.progress = Math.min(C.shoutEnabled ? C.shoutAtProgress : 100, Stage3.progress + C.progressRate * errF * dt);
       note = errF < 1 ? (errF === 0 ? 'エラー過多：進捗停止' : 'エラー多数：進捗低下') : '';
     }
     Stage3.renderProgress(note);
@@ -1037,11 +1066,10 @@ const Stage3 = {
     FX.glitch(n / C.maxErrors);
     if (Assets.urls.error) $('s3-bg').style.opacity = (C.bgMinOpacity + (C.bgMaxOpacity - C.bgMinOpacity) * Math.min(1, n / C.errStopAt)).toFixed(3);
 
-    if (n >= C.maxErrors) {
-      Game.gameOver('エラーが限界数に達しました。システムは制御を失いました。');
-      return;
-    }
-    if (Stage3.t >= C.timeLimitSec) Game.gameOver('制限時間を超過しました。強制終了に失敗。');
+    if (Recorder.current) Recorder.current.live.progress = +Stage3.progress.toFixed(1);
+    // v4：100% に達したら早期達成で終了、時間切れならその時点の進捗で終了（叫びを使う場合は次のフレームで叫びへ）
+    if (!C.shoutEnabled && Stage3.progress >= 100) { Stage3.finish('complete'); return; }
+    if (!C.shoutEnabled && Stage3.t >= C.timeLimitSec) Stage3.finish('timeup');
   },
 
   getAnomaly() {

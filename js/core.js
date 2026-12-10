@@ -639,7 +639,7 @@ const Recorder = {
   beginStage(n, attempt) {
     const prev = Recorder.stages[n];
     const history = prev ? [...prev.history, { attempt: prev.attempt, outcome: prev.outcome, metrics: Recorder.stageMetrics(n) }] : [];
-    Recorder.stages[n] = { n, attempt, outcome: 'playing', timeMs: 0, samples: [], events: [], pauses: 0, pausedMs: 0, coverMs: 0, history };
+    Recorder.stages[n] = { n, attempt, outcome: 'playing', timeMs: 0, samples: [], events: [], pauses: 0, pausedMs: 0, coverMs: 0, live: {}, history };
     Recorder.current = Recorder.stages[n];
   },
 
@@ -754,6 +754,11 @@ const Recorder = {
       res.reactionRate = stimCount ? got.length / stimCount : 0;
       res.avgLatency = got.length ? got.reduce((a, b) => a + b, 0) / got.length : null;
     }
+    // v4：ステージのスコア（100 点満点）
+    const sc = Score.fromMetrics(n, res, st);
+    res.score = sc.score;
+    res.scoreDetail = sc.detail;
+    res.timeLimitSec = Score.timeLimit(n);
     return res;
   },
 
@@ -778,6 +783,11 @@ const Recorder = {
       samples: totalSamples,
       coverMs: list.reduce((a, m) => a + (m.coverMs || 0), 0)
     };
+    // v4：総合スコア（遊んだステージの合計と、100 点換算・ランク）
+    total.score = list.reduce((a, m) => a + (m.score || 0), 0);
+    total.scoreMax = list.length * 100;
+    total.score100 = total.scoreMax ? Math.round(total.score / total.scoreMax * 100) : 0;
+    total.rank = Score.rankOf(total.score100);
     return { stages, total };
   },
 
@@ -812,12 +822,15 @@ const Recorder = {
 
   toCSV() {
     // v1 の列はそのままの順番で残し、v2 の列は末尾に追加する
-    const rows = ['subject_id,stage,attempt,t_ms,raw_motion,M,dB,dB_rel,V,anomaly,M_center,M_edge,version,covered,luma'];
+    // v4：末尾に「ステージのスコア」「総合スコア（合計）」「そのステージの制限時間（秒）」を追加
+    const sum = Recorder.summary();
+    const rows = ['subject_id,stage,attempt,t_ms,raw_motion,M,dB,dB_rel,V,anomaly,M_center,M_edge,version,covered,luma,stage_score,total_score,stage_time_limit'];
     [1, 2, 3].forEach(n => {
       const st = Recorder.stages[n];
       if (!st) return;
       st.samples.forEach(s => {
-        rows.push([Recorder.subjectId, n, st.attempt, s.t, s.raw, s.M, s.dB, s.dBRel, s.V, s.anomaly, s.Mc, s.Me, CONFIG.version, s.covered, s.luma].join(','));
+        rows.push([Recorder.subjectId, n, st.attempt, s.t, s.raw, s.M, s.dB, s.dBRel, s.V, s.anomaly, s.Mc, s.Me, CONFIG.version, s.covered, s.luma,
+          sum.stages[n] ? sum.stages[n].score : '', sum.total.score, Score.timeLimit(n)].join(','));
       });
     });
     return '﻿' + rows.join('\r\n');
@@ -828,11 +841,14 @@ const Recorder = {
     const stages = {};
     [1, 2, 3].forEach(n => {
       const st = Recorder.stages[n];
-      if (st) stages[n] = { attempt: st.attempt, outcome: st.outcome, timeMs: st.timeMs, pauses: st.pauses, pausedMs: Math.round(st.pausedMs), coverMs: Math.round(st.coverMs || 0), history: st.history };
+      if (st) stages[n] = { attempt: st.attempt, outcome: st.outcome, timeMs: st.timeMs, pauses: st.pauses, pausedMs: Math.round(st.pausedMs), coverMs: Math.round(st.coverMs || 0), live: st.live, history: st.history };
     });
     return JSON.stringify({
       subjectId: Recorder.subjectId,
       version: CONFIG.version,
+      timeLimits: CONFIG.timeLimits,   // v4：設定した制限時間
+      score: { total: sum.total.score, max: sum.total.scoreMax, score100: sum.total.score100, rank: sum.total.rank,
+               stages: [1, 2, 3].reduce((o, n) => { if (sum.stages[n]) o[n] = { score: sum.stages[n].score, detail: sum.stages[n].scoreDetail }; return o; }, {}) },
       createdAt: Recorder.createdAt,
       exportedAt: new Date().toISOString(),
       mode: Game.mode,
@@ -957,6 +973,57 @@ const Recorder = {
 /* =========================================================
    HUD：被験者バイタル監視バー
    ========================================================= */
+/* =========================================================
+   Score：各ステージ 100 点満点のスコア（v4）
+   記録されたデータ（metrics と live）から計算するので、あとから JSON で同じ値を再計算できる
+   ========================================================= */
+const Score = {
+  timeLimit(n) {
+    const L = CONFIG.timeLimits;
+    return n === 1 ? L.stage1QuestionSec * CONFIG.stage1.questions.length : (n === 2 ? L.stage2Sec : L.stage3Sec);
+  },
+
+  rankOf(p) {
+    for (const [th, r] of CONFIG.score.ranks) if (p >= th) return r;
+    return 'D';
+  },
+
+  fromMetrics(n, m, st) {
+    const lv = st.live || {}, W = CONFIG.score;
+    const r1 = x => Math.round(x * 10) / 10;
+    let detail;
+    if (n === 1) {
+      // 回答の完了度 ＋ センサーの安定度（静止維持率 − 驚愕の回数）
+      const total = CONFIG.stage1.questions.length;
+      const completion = W.s1.completion * Math.min(1, (lv.answered || 0) / total);
+      const still = Sensors.hasCam ? m.stillRate : 1;
+      const stability = clamp(W.s1.stability * still - W.s1.spikePenalty * m.spikes, 0, W.s1.stability);
+      detail = { answered: lv.answered || 0, questions: total, completion: r1(completion), stability: r1(stability) };
+    } else if (n === 2) {
+      // 追従維持率 ＋ 息止め成功ボーナス − 動体ペナルティ
+      const track = lv.eligibleMs ? lv.insideMs / lv.eligibleMs : 0;
+      const breathRate = m.breathOkRate != null ? m.breathOkRate : (lv.breathSamples ? lv.breathOk / lv.breathSamples : 0);
+      const trackPts = W.s2.track * track;
+      const breathPts = W.s2.breath * breathRate;
+      const penalty = W.s2.spikePenalty * m.spikesMotion + W.s2.avgMPenalty * m.avgM;
+      detail = { trackRate: r1(track * 100), track: r1(trackPts), breathRate: r1(breathRate * 100), breath: r1(breathPts), penalty: r1(penalty) };
+    } else {
+      // シャットダウン進捗率 ＋ エラー窓の撃退数 ＋ カメラ塞ぎ防御 ＋ 早期達成の残り時間
+      const progress = clamp(lv.progress || 0, 0, 100);
+      const progressPts = W.s3.progress * progress / 100;
+      const closedPts = Math.min(W.s3.closeMax, W.s3.closeEach * (lv.closed || 0));
+      const coverPts = (lv.cover === 'covered' || lv.cover === 'skipped') ? W.s3.cover : 0;   // カメラが無い場合は満点扱い
+      const timePts = W.s3.time * Math.min(1, (lv.earlyRemainSec || 0) / CONFIG.timeLimits.stage3Sec);
+      detail = { progress: r1(progress), progressPts: r1(progressPts), closed: lv.closed || 0, closedPts: r1(closedPts),
+                 cover: lv.cover || null, coverPts, earlyRemainSec: lv.earlyRemainSec || 0, timePts: r1(timePts) };
+    }
+    const raw = n === 1 ? detail.completion + detail.stability
+      : n === 2 ? detail.track + detail.breath - detail.penalty
+      : detail.progressPts + detail.closedPts + detail.coverPts + detail.timePts;
+    return { score: Math.round(clamp(raw, 0, 100)), detail };
+  }
+};
+
 const HUD = {
   waveM: [],
   waveV: [],

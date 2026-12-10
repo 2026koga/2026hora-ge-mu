@@ -2,10 +2,19 @@
 'use strict';
 
 /* =========================================================
+   ★ 授業用：制限時間（秒）。ここを変えるだけで、演出のタイミングも自動で配置し直される
+   ========================================================= */
+const STAGE1_QUESTION_LIMIT = 10;   // TEST 01：1 問あたりの制限時間（答えなければ自動で次へ）
+const STAGE2_DURATION = 45;         // TEST 02：注視テストの時間（3 段階に等分、最後の 8 秒は息止め）
+const STAGE3_DURATION = 60;         // TEST 03：強制シャットダウンの時間（時間切れでも必ず終了する）
+const STAGE3_SHOUT_ENABLED = false; // TEST 03：最後の叫び（v4.0 では使わない。true にすると復活）
+const STAGE3_SHOUT_DURATION = 10;   // TEST 03：叫びを使う場合の時間
+
+/* =========================================================
    CONFIG：閾値と係数（予備実験ではここを調整する）
    ========================================================= */
 const CONFIG = {
-  version: '3.3',
+  version: '4.0',
   // v3：アンケート（Google フォーム）。被験者 ID 欄の entry 番号が分かったら idEntry に入れる
   //   例：idEntry: 'entry.123456789' → 開くときに ID が自動入力される
   //   空のままなら、ID をクリップボードにコピーしてからフォームを開く
@@ -112,6 +121,13 @@ const CONFIG = {
   safety: {
     maxFlashPerSec: 3,              // フラッシュ・色反転の上限（WCAG 2.3.1 目安）
     flashMotionSuppressMs: 250      // フラッシュ直後は画面光の反射を動きと誤検知しないよう解析を止める
+  },
+  // v4：スコア（各ステージ 100 点満点）
+  score: {
+    s1: { completion: 50, stability: 50, spikePenalty: 5 },               // 回答の完了度 ＋ センサーの安定度
+    s2: { track: 80, breath: 20, spikePenalty: 4, avgMPenalty: 20 },        // 追従維持率 ＋ 息止め − 動き
+    s3: { progress: 60, closeEach: 2, closeMax: 15, cover: 15, time: 10 },  // 進捗 ＋ 撃退数 ＋ 防御 ＋ 早期達成
+    ranks: [[90, 'S'], [75, 'A'], [60, 'B'], [40, 'C'], [0, 'D']]           // 100 点換算のランク
   },
   stage1: {
     // stimulusAt：サブリミナル刺激の時刻（v1 と同じ 3 回・同じ時刻）
@@ -241,6 +257,54 @@ const CONFIG = {
   }
 };
 
+/* =========================================================
+   v4：制限時間に合わせて、演出のタイミングを自動で配置し直す
+   （下の値は 90 秒版・150 秒版を基準にした時刻。ここで比例させる）
+   ========================================================= */
+(function applyDurations() {
+  const S1 = CONFIG.stage1, S2 = CONFIG.stage2, S3 = CONFIG.stage3, H = CONFIG.horror;
+  const r = x => Math.round(x * 100) / 100;
+  S1.questionLimitSec = STAGE1_QUESTION_LIMIT;
+
+  // TEST 02（基準 90 秒）
+  const D2 = STAGE2_DURATION, k2 = D2 / S2.durationSec;
+  S2.baseDurationSec = S2.durationSec;
+  S2.durationSec = D2;
+  S2.phaseSec = D2 / 3;
+  S2.warpTimes = S2.warpTimes.map(t => r(t * k2));
+  S2.sfx = S2.sfx.map(f => Object.assign({}, f, { at: r(f.at * k2) }));
+  S2.jumpScareSec = r(S2.jumpScareSec * k2);
+  S2.blackoutBeforeScareSec = r(S2.jumpScareSec - H.blackoutSec);
+  S2.silenceSec = r(Math.min(S2.silenceSec * k2, S2.blackoutBeforeScareSec - 0.5));
+  const longVer = D2 >= 90;
+  S2.breathStartSec = D2 - (longVer ? 10 : 8);                    // 最後の 8 秒（90 秒版は 10 秒）は息止め
+  S2.betrayalDurSec = longVer ? 3.5 : 2.5;
+  S2.betrayalSec = r(D2 - S2.betrayalDurSec);
+  S2.blackoutBeforeBetrayalSec = r(S2.betrayalSec - (longVer ? 2.5 : 1.5));
+
+  // TEST 03（基準 150 秒）
+  const D3 = STAGE3_DURATION, k3 = D3 / S3.timeLimitSec;
+  S3.baseTimeLimitSec = S3.timeLimitSec;
+  S3.timeLimitSec = D3;
+  S3.chaseTimes = S3.chaseTimes.map(t => r(t * k3));
+  S3.delayTimes = S3.delayTimes.map(t => r(t * k3));
+  S3.trapTimes = S3.trapTimes.map(t => r(t * k3));
+  S3.coverThreatSec = r(S3.coverThreatSec * k3);
+  S3.shoutEnabled = STAGE3_SHOUT_ENABLED;
+  S3.shoutLimitSec = STAGE3_SHOUT_DURATION;
+  // 落ち着いて押し続ければ、制限時間の約 75% で終わる速さにする
+  S3.progressRate = r((S3.shoutEnabled ? S3.shoutAtProgress : 100) / (D3 * 0.75));
+
+  // 記録用：設定した制限時間
+  CONFIG.timeLimits = {
+    stage1QuestionSec: STAGE1_QUESTION_LIMIT,
+    stage2Sec: D2,
+    stage3Sec: D3,
+    stage3ShoutEnabled: STAGE3_SHOUT_ENABLED,
+    stage3ShoutSec: STAGE3_SHOUT_DURATION
+  };
+})();
+
 const ASSETS = {
   bg:         { file: './images/bg_lab_monitor.jpg' },
   rorschach:  { file: './images/img_rorschach_creepy.jpg' },
@@ -257,9 +321,9 @@ const ASSETS = {
 
 const TEXT = {
   briefing: {
-    1: { title: 'TEST 01　キャリブレーション', body: '画面に表示される質問に「はい」「いいえ」で回答してください。<br>各質問の制限時間は 15 秒です。<br>楽な姿勢で、画面から目を離さないでください。' },
-    2: { title: 'TEST 02　注視テスト', body: '黒い点を囲む円の中に、マウスカーソルを保ち続けてください。<br>点は動き回り、ときどき跳びます。円は少しずつ小さくなります。<br>時間は 90 秒です。目を逸らさず、体を動かさず、声を出さないでください。' },
-    3: { title: 'TEST 03　強制シャットダウン', body: 'システムに異常が発生しました。<br><b>スペースキーを押し続けて</b>、ECHO を強制終了してください。<br>出現するエラーは × で閉じてください。<br>冷静さを保つほど、早く終了できます。<br>取り乱すと、エラーは増殖します。' }
+    1: { title: 'TEST 01　キャリブレーション', body: `画面に表示される質問に「はい」「いいえ」で回答してください。<br>各質問の制限時間は ${STAGE1_QUESTION_LIMIT} 秒です。<br>楽な姿勢で、画面から目を離さないでください。<br><b>答えた数と、落ち着いていられたかがスコアになります。</b>` },
+    2: { title: 'TEST 02　注視テスト', body: `黒い点を囲む円の中に、マウスカーソルを保ち続けてください。<br>点は動き回り、ときどき跳びます。円は少しずつ小さくなります。<br>時間は ${STAGE2_DURATION} 秒です。目を逸らさず、体を動かさず、声を出さないでください。<br><b>円の中にいられた時間の割合がスコアになります。</b>` },
+    3: { title: 'TEST 03　強制シャットダウン', body: `システムに異常が発生しました。<br><b>スペースキーを押し続けて</b>、ECHO を強制終了してください。動いている間は進みません。<br>出現するエラーは × で閉じてください。取り乱すと、エラーは増殖します。<br>制限時間は ${STAGE3_DURATION} 秒です。<br><b>時間内の進捗・閉じたエラーの数・早く終えた時間がスコアになります。</b>` }
   },
   pauseReason: {
     esc: 'Esc キーによる中断',

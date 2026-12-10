@@ -37,6 +37,7 @@
   <section class="screen center-col is-active" id="scr-title">
     <h1>PROTOCOL: ECHO</h1>
     <div class="subtitle">感情反応測定システム ECHO ／ 被験者用端末</div>
+    <div class="time-note" id="time-note">所要時間：約 4〜5 分 ／ 各テストの制限時間内のスコアを測定します</div>
     <div class="btn-row">
       <button class="btn" id="btn-start-full" type="button" disabled>実験を開始（TEST 01 → 03）</button>
     </div>
@@ -55,7 +56,7 @@
       <li><span class="warn-text">ヘッドホンを必ず着用してください。</span>音は上限を設けて再生します。始める前に、ちょうどよい音量に合わせてください。</li>
     </ul>
     <label class="consent"><input type="checkbox" id="consent-check"> 上記の内容を理解し、実験への参加に同意します</label>
-    <div class="version-tag"><span id="title-version">v2.0</span> ／ <a href="./v2/">旧版 v2.0</a> ／ <a href="./v1/">v1.0</a></div>
+    <div class="version-tag"><span id="title-version">v2.0</span> ／ <a href="./v3/">旧版 v3.3</a> ／ <a href="./v2/">v2.0</a> ／ <a href="./v1/">v1.0</a></div>
     <div class="warn-text" id="title-file-warning" hidden>このページは安全な接続で開かれていないため、カメラ・マイクが使えない可能性があります。ローカルサーバーか GitHub Pages（HTTPS）で開いてください。</div>
   </section>
 
@@ -163,6 +164,7 @@
     <div id="s2-cursor"></div>
     <div id="ai-comment"></div>
     <div id="echo-voice"></div>
+    <div id="score-panel"><div class="sp-time" id="sp-time">残り --</div><div class="sp-score">SCORE <b id="sp-score">0</b><span>/100</span></div></div>
     <div id="obs-log"></div>
     <div id="cover-black"><div>視覚入力が遮断されています</div></div>
     <div id="cam-full"><canvas id="cam-full-canvas" width="640" height="360"></canvas><div id="cam-full-text"></div></div>
@@ -187,6 +189,7 @@
   <section class="screen center-col" id="scr-clear">
     <div class="panel center-col">
       <div id="clear-title">TEST 01 完了</div>
+      <div id="clear-score"></div>
       <div id="clear-stats"></div>
       <div class="btn-row">
         <button class="btn" id="btn-next" type="button">次のテストへ</button>
@@ -216,6 +219,7 @@
       <button class="btn small" id="btn-copy-id" type="button">ID をコピー</button>
       <span class="warn-text" style="font-size:13px">この ID を事後アンケートに記入してください</span>
     </div>
+    <div id="result-score"></div>
     <div class="result-grid">
       <div id="result-stats"></div>
       <div>
