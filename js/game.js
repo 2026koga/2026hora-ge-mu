@@ -21,6 +21,7 @@ const Game = {
   calibStart: 0,
   fps: 0,
   lastFrame: 0,
+  totalStart: 0,         // v4.1：全体の制限時間の起点（0 = 未開始）
 
   init() {
     Sensors.setup();
@@ -31,6 +32,7 @@ const Game = {
     if (DEBUG) $('debug-panel').hidden = false;
     HUD.setRecording(false);
     $('title-version').textContent = 'v' + CONFIG.version;
+    if (CONFIG.timeLimits.totalSec > 0) $('time-note').textContent = `所要時間：約 4〜5 分（全体の制限時間 ${Math.round(CONFIG.timeLimits.totalSec / 60 * 10) / 10} 分。時間になると結果画面に移り、被験者コードとスコアを表示します）`;
     Assets.load();
     requestAnimationFrame(Game.loop);
   },
@@ -70,6 +72,7 @@ const Game = {
     Game.mode = mode;
     Game.stage = stage;
     Game.attempts = { 1: 0, 2: 0, 3: 0 };
+    Game.totalStart = 0;
     Recorder.reset();
     if (Sensors.ready) { Game.startCalibration(); return; }
     Game.go('permission');
@@ -129,6 +132,8 @@ const Game = {
     $('calib-preview').hidden = !Sensors.hasCam;
     Sensors.startCalibration();
     Game.calibStart = now();
+    // v4.1：通しプレイでは、最初のキャリブレーション開始から全体の制限時間を数える
+    if (Game.mode === 'full' && !Game.totalStart && CONFIG.timeLimits.totalSec > 0) Game.totalStart = Game.calibStart;
     Game.calibrating = true;
   },
 
@@ -295,10 +300,55 @@ const Game = {
     Game.paused = false;
     Game.calibrating = false;
     Game.cancelFakeEnd();
+    Game.totalStart = 0;
     CamFX.discardFace();       // v3：驚いた顔の画像はタイトルに戻ると破棄する
     $('survey-note').hidden = true;
     Sensors.baseline = null;   // キャリブレーションはタイトルへ戻るまで保持
     Game.go('title');
+  },
+
+  /* ---------- v4.1：全体の制限時間 ---------- */
+  totalLeftSec(t = now()) {
+    if (!Game.totalStart) return null;
+    return CONFIG.timeLimits.totalSec - (t - Game.totalStart) / 1000;
+  },
+
+  updateTotalTimer(t) {
+    const el = $('total-timer');
+    const active = Game.totalStart && Game.state !== 'title' && Game.state !== 'result' && Game.state !== 'permission';
+    el.classList.toggle('is-on', !!active);
+    if (!active) return;
+    const left = Game.totalLeftSec(t);
+    if (left <= 0) { Game.totalTimeout(); return; }
+    const s = Math.ceil(left);
+    el.textContent = `全体 残り ${Math.floor(s / 60)}:${pad2(s % 60)}`;
+    el.classList.toggle('is-low', left <= 30);
+  },
+
+  // 時間になったら、どの場面にいても結果画面へ移り、被験者コードとスコアを必ず表示する
+  totalTimeout() {
+    if (!Game.totalStart || Game.state === 'result' || Game.state === 'title') return;
+    const from = Game.state, n = Game.stage;
+    const elapsedSec = Math.round((now() - Game.totalStart) / 100) / 10;
+    Game.totalStart = 0;
+    Recorder.flags.totalTimeout = { limitSec: CONFIG.timeLimits.totalSec, elapsedSec, state: from, stage: n, wall: new Date().toISOString() };
+    Game.calibrating = false;
+    $('calib-warning').hidden = true;
+    if (from === 'play') {
+      if (Game.paused && Recorder.current) Recorder.current.pausedMs += now() - Game.pauseStart;
+      Game.paused = false;
+      $('scr-pause').classList.remove('is-active');
+      Recorder.event('total_timeout', { limitSec: CONFIG.timeLimits.totalSec, elapsedSec, state: from });
+      STAGES[n].end();
+      Recorder.endStage(n, 'timeout');
+    } else {
+      // ステージの外（説明・完了画面など）。記録はステージに属さない全体のイベントとして残す
+      Recorder.event('total_timeout', { limitSec: CONFIG.timeLimits.totalSec, elapsedSec, state: from });
+    }
+    Sound.resume();
+    Sound.silence();
+    FX.reset();
+    Game.showResult();
   },
 
   showResult() {
@@ -313,11 +363,16 @@ const Game = {
     if (Recorder.flags.sensorMissing) flags.push(`センサ欠損：${Recorder.flags.sensorMissing.camera ? 'カメラ ' : ''}${Recorder.flags.sensorMissing.mic ? 'マイク' : ''}`);
     if (Recorder.flags.unstableEnv) flags.push('キャリブレーション時に環境が不安定でした');
     if (Assets.failed.length) flags.push(`画像代替表示：${Assets.failed.join(', ')}`);
+    const to = Recorder.flags.totalTimeout;
+    $('result-timeout').hidden = !to;
+    if (to) $('result-timeout').textContent = `全体の制限時間（${Math.round(to.limitSec / 60 * 10) / 10} 分）になったため、${({ play: `TEST 0${to.stage} の途中`, briefing: `TEST 0${to.stage} の開始前`, clear: `TEST 0${to.stage} の完了後`, calibrate: 'キャリブレーション中' })[to.state] || `TEST 0${to.stage}`}で終了しました。未実施の部分は 0 点です。`;
     $('result-flags').innerHTML = flags.map(f => `<div>⚠ ${escapeHtml(f)}</div>`).join('');
     Recorder.saved = false;
     Game.go('result');
     Recorder.drawTimeline($('result-timeline'));
-    Game.scheduleFakeEnd();
+    // v4.1：全体の時間切れのときは、ID が隠れないように偽の終了演出を出さない
+    if (!to) Game.scheduleFakeEnd();
+    else Game.cancelFakeEnd();
   },
 
   /* ---------- v3：偽の終了（リザルトが乱れ、ECHO が数秒だけ戻る。全被験者で固定） ---------- */
@@ -391,7 +446,7 @@ const Game = {
     const cards = [1, 2, 3].map(n => {
       const m = sum.stages[n];
       return `<div class="rs-card"><div class="rs-name">TEST 0${n}</div><div class="rs-num">${m ? m.score : '—'}<span>/100</span></div>` +
-        `<div class="rs-detail">${m ? escapeHtml(Game.scoreDetailText(n, m.scoreDetail)) : '未実施'}</div></div>`;
+        `<div class="rs-detail">${m ? escapeHtml(Game.scoreDetailText(n, m.scoreDetail)) : (Game.mode === 'full' ? '未実施（0 点）' : '未実施')}</div></div>`;
     }).join('');
     return `<div class="rs-total rank-${T.rank}"><div class="rs-label">総合スコア</div><div class="rs-big">${T.score100}<span> / 100</span></div>` +
       `<div class="rs-rank">RANK <b>${T.rank}</b></div><div class="rs-sum">合計 ${T.score} / ${T.scoreMax}</div></div>${cards}`;
@@ -583,6 +638,7 @@ const Game = {
     Game.lastFrame = t;
 
     const spikes = Sensors.ready ? Sensors.update(t) : [];
+    Game.updateTotalTimer(t);   // v4.1
     if (Game.state === 'calibrate') Game.updateCalibration(t);
 
     let anomaly = 0;

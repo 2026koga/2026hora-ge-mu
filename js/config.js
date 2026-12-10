@@ -5,16 +5,17 @@
    ★ 授業用：制限時間（秒）。ここを変えるだけで、演出のタイミングも自動で配置し直される
    ========================================================= */
 const STAGE1_QUESTION_LIMIT = 10;   // TEST 01：1 問あたりの制限時間（答えなければ自動で次へ）
-const STAGE2_DURATION = 45;         // TEST 02：注視テストの時間（3 段階に等分、最後の 8 秒は息止め）
+const STAGE2_DURATION = 30;         // TEST 02：注視テストの時間（3 段階に等分、最後の 8 秒は息止め）※v4.1 で 45 → 30
 const STAGE3_DURATION = 60;         // TEST 03：強制シャットダウンの時間（時間切れでも必ず終了する）
 const STAGE3_SHOUT_ENABLED = false; // TEST 03：最後の叫び（v4.0 では使わない。true にすると復活）
 const STAGE3_SHOUT_DURATION = 10;   // TEST 03：叫びを使う場合の時間
+const TOTAL_DURATION = 300;         // v4.1：全体の制限時間（秒）。キャリブレーション開始から数え、過ぎたらどの場面でも結果画面（ID・スコア）へ移る。0 で無効
 
 /* =========================================================
    CONFIG：閾値と係数（予備実験ではここを調整する）
    ========================================================= */
 const CONFIG = {
-  version: '4.0',
+  version: '4.1',
   // v3：アンケート（Google フォーム）。被験者 ID 欄の entry 番号が分かったら idEntry に入れる
   //   例：idEntry: 'entry.123456789' → 開くときに ID が自動入力される
   //   空のままなら、ID をクリップボードにコピーしてからフォームを開く
@@ -170,21 +171,21 @@ const CONFIG = {
     durationSec: 90,                // v2：180 秒 → 90 秒（30 秒 × 3 段階）
     phaseSec: 30,
     baseApproach: 0.7,              // 落ち着いていれば 90 秒時点の接近度
-    radiusStart: 60, radiusEnd: 40, // 追従する円の半径（時間とともに小さくなる）※v3.1 で最小 35 → 40
-    pathAmpX: [200, 250, 300],      // 段階ごとの点の移動幅（横、px）
-    pathAmpY: [130, 170, 210],      // 段階ごとの点の移動幅（縦、px）
-    pathFreq: [0.06, 0.085, 0.11],  // 段階ごとの点の速さ（Hz）※v3.1 で少し遅く
-    warpTimes: [9, 17, 26, 37, 45, 63, 70, 76],  // 点が急にワープする時刻（全被験者で固定）
-    warpPhase: 2.0,                 // ワープの大きさ（軌道上で進める量、ラジアン）※v3.1 で 2.4 → 2.0
-    spikeJumpPhase: 0.7,            // 驚いて体が動いたときに点が跳ぶ量 ※v3.1 で 0.9 → 0.7
+    radiusStart: 68, radiusEnd: 50, // 追従する円の半径（時間とともに小さくなる）※v4.1 で 60/40 → 68/50
+    pathAmpX: [180, 220, 260],      // ※v4.1 で少し狭く      // 段階ごとの点の移動幅（横、px）
+    pathAmpY: [120, 150, 180],      // ※v4.1 で少し狭く      // 段階ごとの点の移動幅（縦、px）
+    pathFreq: [0.05, 0.07, 0.09],   // 段階ごとの点の速さ（Hz）※v4.1 でさらに遅く
+    warpTimes: [17, 37, 63],        // 点が急にワープする時刻（全被験者で固定）※v4.1 で 8 回 → 3 回（30 秒版では 5.7・12.3・21 秒）
+    warpPhase: 1.5,                 // ワープの大きさ（軌道上で進める量、ラジアン）※v4.1 で 2.0 → 1.5
+    spikeJumpPhase: 0.5,            // 驚いて体が動いたときに点が跳ぶ量 ※v4.1 で 0.7 → 0.5
     graceSec: 3,                    // 開始直後にカーソル枠外を罰しない時間
     motionThreshold: 0.3,
     motionPenalty: 0.03,            // M × この値 / 秒
     voiceThreshold: 0.3,
     voicePenalty: 0.015,            // / 秒
-    outPenalty: 0.04,               // カーソル枠外 / 秒 ※v3.1 で 0.05 → 0.04
-    outRushPerSec: 1.2,             // 枠外の間、存在が一気に迫る速さ（見た目）
-    outRushMax: 0.4,
+    outPenalty: 0.03,               // カーソル枠外 / 秒 ※v4.1 で 0.04 → 0.03
+    outRushPerSec: 0.9,             // ※v4.1 で 1.2 → 0.9             // 枠外の間、存在が一気に迫る速さ（見た目）
+    outRushMax: 0.3,                // ※v4.1 で 0.4 → 0.3
     outRushDecay: 0.8,
     calmHoldSec: 3,
     recoverPerSec: 0.005,
@@ -301,7 +302,8 @@ const CONFIG = {
     stage2Sec: D2,
     stage3Sec: D3,
     stage3ShoutEnabled: STAGE3_SHOUT_ENABLED,
-    stage3ShoutSec: STAGE3_SHOUT_DURATION
+    stage3ShoutSec: STAGE3_SHOUT_DURATION,
+    totalSec: TOTAL_DURATION         // v4.1：全体の制限時間
   };
 })();
 
@@ -322,7 +324,7 @@ const ASSETS = {
 const TEXT = {
   briefing: {
     1: { title: 'TEST 01　キャリブレーション', body: `画面に表示される質問に「はい」「いいえ」で回答してください。<br>各質問の制限時間は ${STAGE1_QUESTION_LIMIT} 秒です。<br>楽な姿勢で、画面から目を離さないでください。<br><b>答えた数と、落ち着いていられたかがスコアになります。</b>` },
-    2: { title: 'TEST 02　注視テスト', body: `黒い点を囲む円の中に、マウスカーソルを保ち続けてください。<br>点は動き回り、ときどき跳びます。円は少しずつ小さくなります。<br>時間は ${STAGE2_DURATION} 秒です。目を逸らさず、体を動かさず、声を出さないでください。<br><b>円の中にいられた時間の割合がスコアになります。</b>` },
+    2: { title: 'TEST 02　注視テスト', body: `黒い点を囲む円の中に、マウスカーソルを保ち続けてください。<br>点は動き回り、ときどき跳びます。円は少しずつ小さくなります。<br>時間は ${STAGE2_DURATION} 秒です。円は前の版より大きく、点はゆっくり動きます。<br>目を逸らさず、体を動かさず、声を出さないでください。<br><b>円の中にいられた時間の割合がスコアになります。</b>` },
     3: { title: 'TEST 03　強制シャットダウン', body: `システムに異常が発生しました。<br><b>スペースキーを押し続けて</b>、ECHO を強制終了してください。動いている間は進みません。<br>出現するエラーは × で閉じてください。取り乱すと、エラーは増殖します。<br>制限時間は ${STAGE3_DURATION} 秒です。<br><b>時間内の進捗・閉じたエラーの数・早く終えた時間がスコアになります。</b>` }
   },
   pauseReason: {
@@ -342,7 +344,7 @@ const TEXT = {
     '背後のカメラ映像を解析中…',
     'ECHO は停止を望んでいません'
   ],
-  outcome: { clear: '完了', gameover: '失敗', abort: '中断', playing: '—' }
+  outcome: { clear: '完了', gameover: '失敗', abort: '中断', timeout: '全体の時間切れ', playing: '—' }
 };
 
 const DEBUG = new URLSearchParams(location.search).has('debug');

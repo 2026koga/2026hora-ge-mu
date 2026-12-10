@@ -612,7 +612,7 @@ const Recorder = {
   events: [],
   stages: {},
   current: null,
-  flags: { sensorMissing: null, unstableEnv: false },
+  flags: { sensorMissing: null, unstableEnv: false, totalTimeout: null },
   saved: false,
 
   reset() {
@@ -621,7 +621,7 @@ const Recorder = {
     Recorder.events = [];
     Recorder.stages = {};
     Recorder.current = null;
-    Recorder.flags = { sensorMissing: null, unstableEnv: false };
+    Recorder.flags = { sensorMissing: null, unstableEnv: false, totalTimeout: null };
     Recorder.saved = false;
     Recorder.surveySaved = false;
     if (typeof CamFX !== 'undefined') CamFX.discardFace();   // v3：驚いた顔の画像を破棄
@@ -785,7 +785,8 @@ const Recorder = {
     };
     // v4：総合スコア（遊んだステージの合計と、100 点換算・ランク）
     total.score = list.reduce((a, m) => a + (m.score || 0), 0);
-    total.scoreMax = list.length * 100;
+    // v4.1：通しプレイでは未実施のステージも 0 点として数える（制限時間内にどこまでできたかを反映する）
+    total.scoreMax = (Game.mode === 'full' ? 3 : list.length) * 100;
     total.score100 = total.scoreMax ? Math.round(total.score / total.scoreMax * 100) : 0;
     total.rank = Score.rankOf(total.score100);
     return { stages, total };
@@ -822,15 +823,17 @@ const Recorder = {
 
   toCSV() {
     // v1 の列はそのままの順番で残し、v2 の列は末尾に追加する
+    // v4.1：さらに末尾に「全体の制限時間（秒）」「全体の時間切れで終わったか（1/0）」を追加
     // v4：末尾に「ステージのスコア」「総合スコア（合計）」「そのステージの制限時間（秒）」を追加
     const sum = Recorder.summary();
-    const rows = ['subject_id,stage,attempt,t_ms,raw_motion,M,dB,dB_rel,V,anomaly,M_center,M_edge,version,covered,luma,stage_score,total_score,stage_time_limit'];
+    const rows = ['subject_id,stage,attempt,t_ms,raw_motion,M,dB,dB_rel,V,anomaly,M_center,M_edge,version,covered,luma,stage_score,total_score,stage_time_limit,total_time_limit,total_timeout'];
     [1, 2, 3].forEach(n => {
       const st = Recorder.stages[n];
       if (!st) return;
       st.samples.forEach(s => {
         rows.push([Recorder.subjectId, n, st.attempt, s.t, s.raw, s.M, s.dB, s.dBRel, s.V, s.anomaly, s.Mc, s.Me, CONFIG.version, s.covered, s.luma,
-          sum.stages[n] ? sum.stages[n].score : '', sum.total.score, Score.timeLimit(n)].join(','));
+          sum.stages[n] ? sum.stages[n].score : '', sum.total.score, Score.timeLimit(n),
+          CONFIG.timeLimits.totalSec, Recorder.flags.totalTimeout ? 1 : 0].join(','));   // v4.1 で 2 列追加
       });
     });
     return '﻿' + rows.join('\r\n');
@@ -997,11 +1000,15 @@ const Score = {
       const total = CONFIG.stage1.questions.length;
       const completion = W.s1.completion * Math.min(1, (lv.answered || 0) / total);
       const still = Sensors.hasCam ? m.stillRate : 1;
-      const stability = clamp(W.s1.stability * still - W.s1.spikePenalty * m.spikes, 0, W.s1.stability);
+      // v4.1：全体の時間切れで途中終了した場合、安定度は答えた割合だけ与える
+      const frac1 = st.outcome === 'timeout' ? Math.min(1, (lv.answered || 0) / total) : 1;
+      const stability = clamp(W.s1.stability * still - W.s1.spikePenalty * m.spikes, 0, W.s1.stability) * frac1;
       detail = { answered: lv.answered || 0, questions: total, completion: r1(completion), stability: r1(stability) };
     } else if (n === 2) {
       // 追従維持率 ＋ 息止め成功ボーナス − 動体ペナルティ
-      const track = lv.eligibleMs ? lv.insideMs / lv.eligibleMs : 0;
+      // v4.1：全体の時間切れで途中終了した場合、追従率は遊べた時間の割合だけ与える
+      const frac2 = st.outcome === 'timeout' ? clamp((st.timeMs || 0) / (CONFIG.timeLimits.stage2Sec * 1000), 0, 1) : 1;
+      const track = (lv.eligibleMs ? (lv.insideMs || 0) / lv.eligibleMs : 0) * frac2;
       const breathRate = m.breathOkRate != null ? m.breathOkRate : (lv.breathSamples ? lv.breathOk / lv.breathSamples : 0);
       const trackPts = W.s2.track * track;
       const breathPts = W.s2.breath * breathRate;

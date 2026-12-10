@@ -493,3 +493,9 @@ table.stats thead th{color:var(--accent)}
 #clear-score{margin-top:4px}
 #scr-clear .panel{gap:12px}
 .cs-num{font-size:56px}
+
+/* ===== v4.1：全体の制限時間 ===== */
+#total-timer{position:absolute;left:20px;bottom:14px;z-index:42;display:none;font:600 15px var(--mono);letter-spacing:.08em;color:var(--dim);background:rgba(0,0,0,.7);border:1px solid var(--line);padding:4px 12px;pointer-events:none}
+#total-timer.is-on{display:block}
+#total-timer.is-low{color:var(--red);border-color:var(--red)}
+#result-timeout{margin:8px 0 0;padding:8px 14px;border:1px solid var(--amber);color:var(--amber);background:rgba(0,0,0,.6);font-size:14px}
