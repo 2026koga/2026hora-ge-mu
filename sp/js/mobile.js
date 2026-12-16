@@ -31,6 +31,7 @@ const Mobile = {
     window.addEventListener('orientationchange', () => setTimeout(Mobile.updateOrientation, 200));
     Mobile.bindTouch();
     Mobile.bindHoldButton();
+    Mobile.setupSurveyLink();
     document.addEventListener('contextmenu', e => { if (Game.state !== 'title' && Game.state !== 'intro') e.preventDefault(); });
   },
 
@@ -79,6 +80,47 @@ const Mobile = {
     window.addEventListener('touchmove', e => onTouch(e, false), { passive: false });
     window.addEventListener('touchend', e => { if (!e.touches.length) Mobile.lastTouch = null; });
     window.addEventListener('touchcancel', () => { Mobile.lastTouch = null; });
+  },
+
+  // v4.2：アンケートは本物のリンク（<a>）にする。スマホのブラウザは、ボタンから window.open で開く新しいタブを止めることがあるため
+  surveyUrl() {
+    const S = CONFIG.survey;
+    const url = new URL(S.formUrl);
+    if (S.idEntry) {
+      url.searchParams.set('usp', 'pp_url');
+      url.searchParams.set(S.idEntry, Recorder.subjectId);
+      if (S.versionEntry) url.searchParams.set(S.versionEntry, CONFIG.version);
+    }
+    return url.toString();
+  },
+
+  setupSurveyLink() {
+    const old = $('btn-survey');
+    const a = document.createElement('a');
+    a.id = 'btn-survey';
+    a.className = old.className;
+    a.textContent = old.textContent;
+    a.target = '_blank';
+    a.rel = 'noopener';
+    a.href = CONFIG.survey.formUrl;
+    old.replaceWith(a);   // PC 版の click 処理（window.open）は外れる
+    a.addEventListener('click', () => {
+      const S = CONFIG.survey;
+      a.href = Mobile.surveyUrl();
+      if (!S.idEntry) Game.copyId();
+      Recorder.event('survey_open', { prefilled: !!S.idEntry, autoSaved: S.autoSave && !Recorder.surveySaved, via: 'link' });
+      if (S.autoSave && !Recorder.surveySaved) {
+        Recorder.download(`${Recorder.subjectId}_timeseries.csv`, Recorder.toCSV(), 'text/csv;charset=utf-8');
+        Recorder.download(`${Recorder.subjectId}_profile.json`, Recorder.toJSON(), 'application/json');
+        Recorder.surveySaved = true;
+      }
+      const note = $('survey-note');
+      note.innerHTML = S.idEntry
+        ? 'アンケートを新しいタブで開きました（被験者 ID は入力済みです）。'
+        : `アンケートを新しいタブで開きました。<br>最初の質問に、被験者 ID <b>${escapeHtml(Recorder.subjectId)}</b> を入力してください（コピー済み）。<br>開かない場合は <a href="${a.href}" target="_blank" rel="noopener">ここをタップ</a>`;
+      note.hidden = false;
+      // リンクの通常の動き（新しいタブで開く）はそのまま
+    });
   },
 
   bindHoldButton() {
@@ -191,6 +233,15 @@ CONFIG.mobile = {
       stage2Input: 'relative-drag'
     };
     return JSON.stringify(o, null, 2);
+  };
+
+  // 結果画面を出すときに、リンク先（ID 入り）を用意しておく
+  const origShow = Game.showResult;
+  Game.showResult = function () {
+    origShow.call(Game);
+    const a = $('btn-survey');
+    if (a && a.tagName === 'A') a.href = Mobile.surveyUrl();
+    $('scr-result').scrollTop = 0;
   };
 
   window.addEventListener('DOMContentLoaded', () => Mobile.setup());

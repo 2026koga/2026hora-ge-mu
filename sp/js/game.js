@@ -645,7 +645,8 @@ const Game = {
     if (Game.state === 'play') {
       const st = STAGES[Game.stage];
       if (!Game.paused) {
-        const dt = Math.min(0.1, Math.max(0, (t - Game.lastTs) / 1000));
+        // v4.2：処理が重く 1 秒あたりのコマ数が落ちても、ゲーム内の時間が遅れないように上限を 0.1 → 0.25 秒に
+        const dt = Math.min(0.25, Math.max(0, (t - Game.lastTs) / 1000));
         Game.lastTs = t;
         Game.stageTime += dt;
         const s = { M: Sensors.M, V: Sensors.V, dB: Sensors.dB, raw: Sensors.rawMotion };

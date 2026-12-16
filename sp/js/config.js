@@ -15,7 +15,7 @@ const TOTAL_DURATION = 300;         // v4.1：全体の制限時間（秒）。�
    CONFIG：閾値と係数（予備実験ではここを調整する）
    ========================================================= */
 const CONFIG = {
-  version: '4.1-sp',   // スマホ版（PC 版のデータと区別できるように）
+  version: '4.2-sp',   // スマホ版（PC 版のデータと区別できるように）
   // v3：アンケート（Google フォーム）。被験者 ID 欄の entry 番号が分かったら idEntry に入れる
   //   例：idEntry: 'entry.123456789' → 開くときに ID が自動入力される
   //   空のままなら、ID をクリップボードにコピーしてからフォームを開く
@@ -79,7 +79,7 @@ const CONFIG = {
   // v2：ホラー演出（カメラ映像・立体音響・心拍・ジャンプスケア）
   horror: {
     camW: 160, camH: 120,           // 演出用カメラ映像の解像度（低いほどざらつく）
-    camIntervalMs: 66,              // 映像の更新間隔
+    camIntervalMs: 100,             // 映像の更新間隔（スマホ版は軽くするため 66 → 100）
     camLevels: 6,                   // 階調数
     hbBpmMin: 62, hbBpmMax: 140,    // 心拍のテンポ（静止時〜最大反応時）
     hbGainMin: 0.05, hbGainMax: 0.32,
@@ -222,7 +222,7 @@ const CONFIG = {
     invertMotion: 0.5,
     invertCooldownSec: 0.8,
     calmThreshold: 0.15, calmHoldSec: 3, autoCloseSec: 1,
-    maxErrors: 20,
+    maxErrors: 14,   // スマホ版：画面が小さく重くなるため 20 → 14
     timeLimitSec: 150,              // v3：240 秒 → 150 秒
     finishDelaySec: 2.5,
     bgMinOpacity: 0.12,             // 背景画像（img_error_corrupt）の濃さ：エラー 0 個

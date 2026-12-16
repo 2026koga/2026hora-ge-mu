@@ -499,3 +499,12 @@ table.stats thead th{color:var(--accent)}
 #total-timer.is-on{display:block}
 #total-timer.is-low{color:var(--red);border-color:var(--red)}
 #result-timeout{margin:8px 0 0;padding:8px 14px;border:1px solid var(--amber);color:var(--amber);background:rgba(0,0,0,.6);font-size:14px}
+
+/* ===== v4.2：結果画面のボタンを常に画面下に表示（スクロールしなくてもアンケートへ進める） ===== */
+#scr-result > .btn-row{position:sticky;bottom:-14px;z-index:5;margin:auto -40px -14px;padding:10px 40px 16px;background:rgba(0,0,0,.94);border-top:1px solid var(--line);justify-content:center}
+#scr-result > .btn-row .btn.survey{font-size:18px;padding:12px 28px}
+#survey-note{bottom:84px}
+
+/* ===== v4.2：TEST 03 を軽く（エラー窓が多いとき、画面全体の色フィルターで毎コマ描き直しになっていた） ===== */
+.stage.glitch-strong{filter:none}
+.error-window{contain:layout paint style}

@@ -77,3 +77,20 @@ body.is-portrait #rotate-overlay{display:flex}
 #total-timer{left:20px;top:76px;bottom:auto}
 #obs-log{left:auto;right:20px;bottom:70px;text-align:right;font-size:13px}
 #stage3.is-active ~ #obs-log{bottom:112px}
+
+/* ===== v4.2：TEST 03 が重くならないように（スマホは画面の解像度が高く、全体にフィルターをかけると毎コマ描き直しになる） ===== */
+.stage.glitch-strong{filter:none}                       /* 色を変えるフィルターをやめ、揺れだけ残す */
+#scr-play.tear{animation:tear-lite .32s steps(4) 1}
+@keyframes tear-lite{0%{transform:none}25%{transform:translate(-14px,0) skewX(4deg)}50%{transform:translate(10px,2px) skewX(-3deg)}75%{transform:translate(-6px,-1px) skewX(1deg)}100%{transform:none}}
+#fx-scan{animation:none}                                /* 走査線は止めて表示だけ */
+.error-window{box-shadow:none;contain:layout paint style;animation-fill-mode:backwards}
+.error-window.is-chase{box-shadow:none}
+.error-body{background:linear-gradient(135deg,#3a1004,#0f0301)}
+#s3-progress-label{mix-blend-mode:normal;text-shadow:0 0 3px #000}
+
+/* ===== v4.2：結果画面のボタンを常に画面下に表示（スクロールしなくてもアンケートへ進める） ===== */
+#scr-result > .btn-row{position:sticky;bottom:-14px;z-index:5;margin:auto -40px -14px;padding:12px 40px 18px;background:rgba(0,0,0,.94);border-top:1px solid var(--line);justify-content:center;flex-wrap:nowrap}
+#scr-result > .btn-row .btn{font-size:20px;padding:12px 18px}
+#scr-result > .btn-row .btn.survey,#scr-result > .btn-row a.btn.survey{font-size:28px;padding:16px 34px;text-decoration:none;display:inline-flex;align-items:center}
+#survey-note{z-index:90;font-size:20px;bottom:120px;max-width:1000px}
+#survey-note a{color:var(--amber)}
