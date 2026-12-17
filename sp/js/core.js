@@ -652,6 +652,7 @@ const Recorder = {
     Recorder.flags = { sensorMissing: null, unstableEnv: false, totalTimeout: null };
     Recorder.saved = false;
     Recorder.surveySaved = false;
+    Recorder.restored = { stages: {}, status: {} };
     if (typeof CamFX !== 'undefined') CamFX.discardFace();   // v3：驚いた顔の画像を破棄
   },
 
@@ -714,6 +715,7 @@ const Recorder = {
     st.timeMs = (timeMs != null) ? Math.round(timeMs) : Math.round(Game.stageTime * 1000);
     Recorder.event(outcome, { timeMs: st.timeMs });
     Recorder.current = null;
+    Recorder.persist();   // v5.0：最新の結果を一時保存（タブを読み込み直しても残る）
   },
 
   stageMetrics(n) {
@@ -795,7 +797,8 @@ const Recorder = {
 
   summary() {
     const stages = {};
-    [1, 2, 3].forEach(n => { stages[n] = Recorder.stageMetrics(n); });
+    // v5.0：この画面で遊んでいないテストは、一時保存した結果（読み込み直す前に遊んだ分）を使う
+    [1, 2, 3].forEach(n => { stages[n] = Recorder.stageMetrics(n) || (Recorder.restored.stages[n] || null); });
     const list = Object.values(stages).filter(Boolean);
     const totalSamples = list.reduce((a, m) => a + m.samples, 0);
     const w = key => totalSamples ? list.reduce((a, m) => a + m[key] * m.samples, 0) / totalSamples : 0;
@@ -817,7 +820,8 @@ const Recorder = {
     // v4：総合スコア（遊んだステージの合計と、100 点換算・ランク）
     total.score = list.reduce((a, m) => a + (m.score || 0), 0);
     // v4.1：通しプレイでは未実施のステージも 0 点として数える（制限時間内にどこまでできたかを反映する）
-    total.scoreMax = (Game.mode === 'full' ? 3 : list.length) * 100;
+    // v5.0：1 つずつ選んで遊ぶ形になったので、常に 3 テスト分（300 点満点）で数える
+    total.scoreMax = 300;
     total.score100 = total.scoreMax ? Math.round(total.score / total.scoreMax * 100) : 0;
     total.rank = Score.rankOf(total.score100);
     return { stages, total };
@@ -904,6 +908,57 @@ const Recorder = {
     }, null, 2);
   },
 
+  /* ---------- v5.0：テストごとの状態と一時保存 ---------- */
+  restored: { stages: {}, status: {} },
+  STORE_KEY: 'protocol-echo-session',
+
+  // ○ = 最後まで終えた（TEST 03 は 100% に到達）、× = 時間切れ・中断など、未プレイ = まだ遊んでいない
+  stageStatus(n) {
+    const st = Recorder.stages[n];
+    if (!st) return Recorder.restored.status[n] || '未プレイ';
+    if (st.outcome !== 'clear') return '×';
+    if (n === 3 && st.live && st.live.reason && st.live.reason !== 'complete') return '×';
+    return '○';
+  },
+
+  // 最新の結果の要約を、このタブの sessionStorage に入れる（映像・音声は含まない。タブを閉じると消える）
+  persist() {
+    try {
+      const data = { subjectId: Recorder.subjectId, createdAt: Recorder.createdAt, stages: {}, status: {}, env: Recorder.envFlags() };
+      [1, 2, 3].forEach(n => {
+        const m = Recorder.stageMetrics(n) || Recorder.restored.stages[n];
+        if (m) data.stages[n] = m;
+        const s = Recorder.stageStatus(n);
+        if (s !== '未プレイ') data.status[n] = s;
+      });
+      sessionStorage.setItem(Recorder.STORE_KEY, JSON.stringify(data));
+    } catch (e) { /* 保存できない環境ではメモリ内だけで動く */ }
+  },
+
+  // カメラ・マイクが使えたか、環境が不安定だったか（読み込み直した直後は、一時保存した値を使う）
+  envFlags() {
+    const r = Recorder.restored.env;
+    if (!Sensors.ready && r) return r;
+    return {
+      cam: Sensors.hasCam ? 1 : 0,
+      mic: Sensors.hasMic ? 1 : 0,
+      unstable: (Recorder.flags.unstableEnv || (r && r.unstable)) ? 1 : 0
+    };
+  },
+
+  restore() {
+    try {
+      const raw = sessionStorage.getItem(Recorder.STORE_KEY);
+      if (!raw) return false;
+      const d = JSON.parse(raw);
+      if (!d || !d.subjectId) return false;
+      Recorder.subjectId = d.subjectId;
+      Recorder.createdAt = d.createdAt || Recorder.createdAt;
+      Recorder.restored = { stages: d.stages || {}, status: d.status || {}, env: d.env || null };
+      return true;
+    } catch (e) { return false; }
+  },
+
   // v4.4：アンケートに入れる結果の数値（1 行、カンマ区切り。項目の順番は README の「結果データの列」）
   //   映像・音声は含まない。各テストの集計とスコアだけ
   resultCode() {
@@ -913,11 +968,14 @@ const Recorder = {
     const pct = x => x == null || isNaN(x) ? '' : Math.round(x * 1000) / 10;
     const base = m => m ? [m.score, m.outcome, r1(m.timeMs / 1000), pct(m.maxM), pct(m.avgM), r1(m.maxDbRel), m.spikesMotion, m.spikesAudio, pct(m.stillRate)] : ['', '', '', '', '', '', '', '', ''];
     const m1 = sum.stages[1], m2 = sum.stages[2], m3 = sum.stages[3];
-    const out = ['E1', CONFIG.version, /sp$/.test(CONFIG.version) ? 'sp' : 'pc', Sensors.hasCam ? 1 : 0, Sensors.hasMic ? 1 : 0,
-      T.score, T.score100, T.rank, Recorder.flags.totalTimeout ? 1 : 0, Recorder.flags.unstableEnv ? 1 : 0,
+    const env = Recorder.envFlags();
+    const out = ['E1', CONFIG.version, /sp$/.test(CONFIG.version) ? 'sp' : 'pc', env.cam, env.mic,
+      T.score, T.score100, T.rank, Recorder.flags.totalTimeout ? 1 : 0, env.unstable,
       ...base(m1), m1 ? pct(m1.reactionRate) : '', m1 && m1.avgLatency != null ? Math.round(m1.avgLatency) : '',
       ...base(m2), m2 && m2.scareLatency != null ? Math.round(m2.scareLatency) : '', m2 && m2.breathOkRate != null ? pct(m2.breathOkRate) : '',
-      ...base(m3), m3 && m3.scoreDetail ? m3.scoreDetail.progress : '', m3 && m3.scoreDetail ? m3.scoreDetail.closed : '', m3 ? (m3.coverThreat || '') : ''];
+      ...base(m3), m3 && m3.scoreDetail ? m3.scoreDetail.progress : '', m3 && m3.scoreDetail ? m3.scoreDetail.closed : '', m3 ? (m3.coverThreat || '') : '',
+      // v5.0 で追加（45–48 列）：各テストの状態（○ クリア ／ × クリアできなかった・中断 ／ 未プレイ）と遊び方
+      Recorder.stageStatus(1), Recorder.stageStatus(2), Recorder.stageStatus(3), 'select'];
     return out.map(v => String(v).replace(/[,\s"]/g, '')).join(',');
   },
 

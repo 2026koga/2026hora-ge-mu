@@ -40,7 +40,11 @@ const Game = {
       $('btn-copy-id').textContent = Game.copyLabel();
       $('result-id-hint').textContent = 'ID と結果をコピーして、アンケートの被験者 ID の欄に貼り付けてください';
     }
-    if (CONFIG.timeLimits.totalSec > 0) $('time-note').textContent = `所要時間：約 4〜5 分（全体の制限時間 ${Math.round(CONFIG.timeLimits.totalSec / 60 * 10) / 10} 分。時間になると結果画面に移り、被験者コードとスコアを表示します）`;
+    // v5.0：被験者 ID はページを開いたときに決める（同じタブで読み込み直したときは、一時保存した ID と結果を使う）
+    Recorder.reset();
+    Recorder.restore();
+    $('time-note').textContent = 'テストを 1 つずつ選んで遊び、終わったら「アンケートへ」から回答してください（各テストの最新の結果が送られます）';
+    Game.renderTitleStatus();
     Assets.load();
     requestAnimationFrame(Game.loop);
   },
@@ -55,6 +59,24 @@ const Game = {
     HUD.show(Sensors.ready && state !== 'title' && state !== 'permission');
     $('btn-pause').classList.toggle('is-visible', state === 'play' && !Game.paused);
     HUD.setRecording(state === 'play' && !Game.paused);
+    if (state === 'title') Game.renderTitleStatus();   // v5.0
+  },
+
+  // v5.0：タイトルに、被験者 ID と各テストの最新の結果（○ / × / 未プレイ）を表示する
+  renderTitleStatus() {
+    const el = $('title-status');
+    if (!el) return;
+    const sum = Recorder.summary();
+    const parts = [1, 2, 3].map(n => {
+      const st = Recorder.stageStatus(n);
+      const m = sum.stages[n];
+      const cls = st === '○' ? 'ok' : st === '×' ? 'ng' : 'none';
+      const score = m && st !== '未プレイ' ? ` ${m.score} 点` : '';
+      return `<span class="ts-item ts-${cls}">TEST 0${n}：<b>${st}</b>${score}</span>`;
+    });
+    el.innerHTML = `<span class="ts-id">被験者 ID <b>${escapeHtml(Recorder.subjectId)}</b></span>${parts.join('')}`;
+    const a = $('btn-title-survey');
+    if (a) a.href = Recorder.surveyUrl();
   },
 
   enterFullscreen() {
@@ -79,9 +101,8 @@ const Game = {
     Game.enterFullscreen();
     Game.mode = mode;
     Game.stage = stage;
-    Game.attempts = { 1: 0, 2: 0, 3: 0 };
     Game.totalStart = 0;
-    Recorder.reset();
+    // v5.0：テストを 1 つずつ選んで遊ぶ。被験者 ID とこれまでの結果は消さずに、遊んだテストだけ最新の結果に入れ替える
     if (Sensors.ready) { Game.startCalibration(); return; }
     Game.go('permission');
     Game.requestSensors();
@@ -213,6 +234,8 @@ const Game = {
     $('clear-score').innerHTML = `<div class="cs-label">SCORE</div><div class="cs-num">${cm.score}<span> / 100</span></div><div class="cs-detail">${escapeHtml(Game.scoreDetailText(n, cm.scoreDetail))}</div>`;
     $('clear-stats').innerHTML = Game.renderStageStats(Recorder.stageMetrics(n));
     $('btn-next').hidden = !(Game.mode === 'full' && n < 3);
+    // v5.0：結果は一時保存され、タイトルの「アンケートへ」で送られることを伝える
+    $('clear-saved').textContent = `この結果（${Recorder.stageStatus(n)}）を保存しました。ステージ選択に戻り、ほかのテストを遊ぶか「アンケートへ」から回答してください。`;
     Game.go('clear');
     Sound.beep(660, 0.15, 0.05);
     setTimeout(() => Sound.beep(880, 0.2, 0.05), 160);
@@ -614,11 +637,21 @@ const Game = {
     const on = (id, fn) => $(id).addEventListener('click', fn);
 
     // v2：同意のチェックを入れるまで開始できない
-    const startBtns = [$('btn-start-full'), ...document.querySelectorAll('.stage-select button[data-stage]')];
+    const startBtns = [...document.querySelectorAll('.stage-select button[data-stage]')];   // v5.0：通しで開始するボタンはなくした
     const syncConsent = () => startBtns.forEach(b => { b.disabled = !$('consent-check').checked; });
     $('consent-check').addEventListener('change', syncConsent);
     syncConsent();
-    on('btn-start-full', () => Game.begin('full', 1));
+    // v5.0：タイトルの「アンケートへ」（本物のリンク。押した時点の最新の結果を入れて開く）
+    const ts = $('btn-title-survey');
+    ts.addEventListener('click', () => {
+      ts.href = Recorder.surveyUrl();
+      if (!Recorder.surveyPrefilled()) Game.copyId();
+      Recorder.event('survey_open', { prefilled: Recorder.surveyPrefilled(), withData: Recorder.surveySendsData(), via: 'title',
+        status: [1, 2, 3].map(n => Recorder.stageStatus(n)).join('/') });
+      Game.showSurveyNote(false, ts.href);
+      clearTimeout(Game.noteTimer);
+      Game.noteTimer = setTimeout(() => { if (Game.state === 'title') $('survey-note').hidden = true; }, 15000);
+    });
     document.querySelectorAll('.stage-select button[data-stage]').forEach(b => {
       b.addEventListener('click', () => Game.begin('single', Number(b.dataset.stage)));
     });

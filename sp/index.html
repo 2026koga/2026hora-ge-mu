@@ -59,14 +59,16 @@
     <h1>PROTOCOL: ECHO</h1>
     <div class="subtitle">感情反応測定システム ECHO ／ 被験者用端末</div>
     <div class="time-note" id="time-note">所要時間：約 4〜5 分（全体の制限時間 5 分。時間になると結果画面に移ります）／ 各テストの制限時間内のスコアを測定します</div>
-    <div class="btn-row">
-      <button class="btn" id="btn-start-full" type="button" disabled>実験を開始（TEST 01 → 03）</button>
-    </div>
     <div class="stage-select">
       <span class="dim mono">ステージ選択：</span>
-      <button class="btn small" type="button" data-stage="1" disabled>TEST 01</button>
-      <button class="btn small" type="button" data-stage="2" disabled>TEST 02</button>
-      <button class="btn small" type="button" data-stage="3" disabled>TEST 03</button>
+      <button class="btn" type="button" data-stage="1" disabled>TEST 01</button>
+      <button class="btn" type="button" data-stage="2" disabled>TEST 02</button>
+      <button class="btn" type="button" data-stage="3" disabled>TEST 03</button>
+    </div>
+    <!-- v5.0：各テストの最新の結果と、いつでも押せる「アンケートへ」 -->
+    <div class="title-survey">
+      <div id="title-status"></div>
+      <a class="btn survey" id="btn-title-survey" href="#" target="_blank" rel="noopener">アンケートへ</a>
     </div>
     <ul class="notice" id="title-notice">
       <li id="notice-send" hidden><strong>結果の数値（スコアと、動き・音量の集計）は、終了後のアンケートの回答欄に自動で入力され、アンケートを送信すると研究者に届きます。</strong>映像・音声は含みません。研究以外には使いません。</li>
@@ -214,6 +216,7 @@
       <div id="clear-title">TEST 01 完了</div>
       <div id="clear-score"></div>
       <div id="clear-stats"></div>
+      <div id="clear-saved"></div>
       <div class="btn-row">
         <button class="btn" id="btn-next" type="button">次のテストへ</button>
         <button class="btn" id="btn-retry-clear" type="button">リトライ</button>
