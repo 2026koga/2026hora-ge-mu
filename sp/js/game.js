@@ -32,6 +32,7 @@ const Game = {
     if (DEBUG) $('debug-panel').hidden = false;
     HUD.setRecording(false);
     $('title-version').textContent = 'v' + CONFIG.version;
+    if (Recorder.surveySendsData()) $('notice-send').hidden = false;   // v4.4：結果の数値をアンケートで研究者に送ることを説明する
     if (CONFIG.timeLimits.totalSec > 0) $('time-note').textContent = `所要時間：約 4〜5 分（全体の制限時間 ${Math.round(CONFIG.timeLimits.totalSec / 60 * 10) / 10} 分。時間になると結果画面に移り、被験者コードとスコアを表示します）`;
     Assets.load();
     requestAnimationFrame(Game.loop);
@@ -307,6 +308,21 @@ const Game = {
     Game.go('title');
   },
 
+  // v4.4：アンケートを開いたあとの案内（PC 版・スマホ版で共通）
+  showSurveyNote(saved, fallbackHref) {
+    const note = $('survey-note');
+    const head = (saved ? 'データを保存し、' : '') + 'アンケートを新しいタブで開きました。';
+    const fb = fallbackHref ? `<br>開かない場合は <a href="${fallbackHref}" target="_blank" rel="noopener">ここをタップ</a>` : '';
+    if (Recorder.surveySendsData()) {
+      note.innerHTML = `${head}<br>被験者 ID と結果の数値は入力済みです。<b>結果の欄は変更せずに</b>、そのまま回答・送信してください。${fb}`;
+    } else if (Recorder.surveyPrefilled()) {
+      note.innerHTML = `${head}（被験者 ID は入力済みです）${fb}`;
+    } else {
+      note.innerHTML = `${head}<br>最初の質問に、被験者 ID <b>${escapeHtml(Recorder.subjectId)}</b> を貼り付けてください（コピー済み。貼り付けられない場合は、この ID を入力してください）。${fb}`;
+    }
+    note.hidden = false;
+  },
+
   /* ---------- v4.3：カメラを塞いだときの後処理 ---------- */
   // 暗くなり始めた時刻（darkSince）より前の少しの間の「動き」は、カメラに手を近づける動きなので無効にする
   onCoverStart(darkSince) {
@@ -439,15 +455,11 @@ const Game = {
   // v3：アンケートを開く（CSV・JSON を自動保存 → フォームを新しいタブで開く）
   openSurvey() {
     // 自動入力できないときは、フォームのタブに移る前に（このページにフォーカスがあるうちに）ID をコピーする
-    if (!CONFIG.survey.idEntry) Game.copyId();
-    const prefilled = Recorder.openSurvey();
-    const note = $('survey-note');
-    if (prefilled) {
-      note.textContent = 'データを保存し、アンケートを新しいタブで開きました（被験者 ID は入力済みです）。';
-    } else {
-      note.innerHTML = `データを保存し、アンケートを新しいタブで開きました。<br>最初の質問に、被験者 ID <b>${escapeHtml(Recorder.subjectId)}</b> を貼り付けてください（コピー済み。貼り付けられない場合は、この ID を入力してください）。`;
-    }
-    note.hidden = false;
+    if (!Recorder.surveyPrefilled()) Game.copyId();
+    const saved = CONFIG.survey.autoSave && !Recorder.surveySaved;
+    Recorder.openSurvey();
+    Game.showSurveyNote(saved, '');
+
   },
 
   // v4：スコアの内訳を一行で

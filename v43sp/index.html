@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>PROTOCOL: ECHO（スマホ版）</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="./css/style.css">
+<link rel="stylesheet" href="./css/mobile.css">
+</head>
+<body>
+<div id="app">
+
+  <!-- ===== HUD：被験者バイタル監視バー ===== -->
+  <div id="total-timer" aria-live="off"></div>
+  <div id="hud">
+    <div class="hud-item" id="hud-motion">
+      <div class="hud-label">MOTION<br>動体安定度</div>
+      <div class="hud-val" id="hud-motion-val">--</div>
+      <div class="hud-bar"><i id="hud-motion-bar"></i></div>
+      <canvas class="hud-wave" id="hud-motion-wave" width="110" height="32"></canvas>
+    </div>
+    <div class="hud-item" id="hud-audio">
+      <div class="hud-label">VOICE<br>音声レベル</div>
+      <div class="hud-val" id="hud-audio-val">--</div>
+      <div class="hud-bar"><i id="hud-audio-bar"></i></div>
+      <canvas class="hud-wave" id="hud-audio-wave" width="110" height="32"></canvas>
+    </div>
+    <div class="hud-item" id="hud-anomaly">
+      <div class="hud-label">SYSTEM<br>異常度</div>
+      <div class="hud-val" id="hud-anomaly-val">0%</div>
+      <div class="hud-bar"><i id="hud-anomaly-bar"></i></div>
+    </div>
+    <div id="hud-rec">記録停止中</div>
+  </div>
+  <button class="btn small" id="btn-pause" type="button">Ⅱ 一時停止</button>
+
+  <!-- ===== スマホ版：最初の案内 ===== -->
+  <section class="screen center-col is-active" id="scr-intro">
+    <h1>PROTOCOL: ECHO</h1>
+    <div class="subtitle">スマホ版 ／ はじめる前に</div>
+    <div class="intro-cards">
+      <div class="intro-card"><div class="intro-icon">⟲</div><div class="intro-head">横画面を推奨</div><div class="intro-body">スマホを<b>横向き</b>にして遊んでください。<br>縦向きにするとゲームは一時停止します。</div></div>
+      <div class="intro-card"><div class="intro-icon">🎧</div><div class="intro-head">イヤホンを推奨</div><div class="intro-body"><b>イヤホン（ヘッドホン）</b>を着けてください。<br>左右から聞こえる音と、声の演出があります。<br>消音（マナー）モードは解除してください。</div></div>
+      <div class="intro-card"><div class="intro-icon">▣</div><div class="intro-head">スマホを固定</div><div class="intro-body">スマホは<b>机に立てかけるかスタンドに置いて</b>、手で持たないでください。<br>カメラが揺れると「動いた」と判定されます。</div></div>
+    </div>
+    <div class="intro-status" id="intro-status"></div>
+    <button class="btn" id="btn-intro-ok" type="button">準備ができました</button>
+    <div class="version-tag"><a href="../">PC 版はこちら</a></div>
+  </section>
+
+  <!-- ===== スマホ版：縦向きのときの案内 ===== -->
+  <div id="rotate-overlay"><div class="rot-icon">⟲</div><div>スマホを横向きにしてください</div><div class="rot-sub">横画面でのプレイを推奨しています</div></div>
+
+  <!-- ===== タイトル ===== -->
+  <section class="screen center-col" id="scr-title">
+    <h1>PROTOCOL: ECHO</h1>
+    <div class="subtitle">感情反応測定システム ECHO ／ 被験者用端末</div>
+    <div class="time-note" id="time-note">所要時間：約 4〜5 分（全体の制限時間 5 分。時間になると結果画面に移ります）／ 各テストの制限時間内のスコアを測定します</div>
+    <div class="btn-row">
+      <button class="btn" id="btn-start-full" type="button" disabled>実験を開始（TEST 01 → 03）</button>
+    </div>
+    <div class="stage-select">
+      <span class="dim mono">ステージ選択：</span>
+      <button class="btn small" type="button" data-stage="1" disabled>TEST 01</button>
+      <button class="btn small" type="button" data-stage="2" disabled>TEST 02</button>
+      <button class="btn small" type="button" data-stage="3" disabled>TEST 03</button>
+    </div>
+    <ul class="notice" id="title-notice">
+      <li><strong>カメラ映像は画面上の演出にのみ使用し、保存・外部送信は一切行いません。</strong>ゲーム中、あなた自身の映像が加工されて画面に映ります。記録されるのは動きと音量の数値だけです。</li>
+      <li><strong class="red-text">強い音や、突然驚かせる演出があります。</strong>画面の点滅（毎秒 3 回以下に制限）、不気味な画像も含みます。光過敏の方、心臓に持病のある方、ホラーが苦手な方は参加しないでください。</li>
+      <li><strong>いつでも中断できます。</strong>画面右上の「一時停止」ボタンで止め、そのまま終了できます。中断しても不利益はありません。</li>
+      <li><strong>マイクの音声を、数秒遅らせてイヤホンに再生する演出があります。</strong>あなたの声や息づかいが遅れて聞こえます。録音・保存・送信はしません。</li>
+      <li><strong>驚いた瞬間の顔画像を、終盤に一時的に表示します。</strong>画像はメモリ内にだけ保持し、保存・外部送信は一切行わず、タイトルに戻ると破棄します。</li>
+      <li><span class="warn-text">イヤホン（ヘッドホン）を必ず着用してください。</span>音は上限を設けて再生します。始める前に、ちょうどよい音量に合わせてください。</li>
+    </ul>
+    <label class="consent"><input type="checkbox" id="consent-check"> 上記の内容を理解し、実験への参加に同意します</label>
+    <div class="version-tag"><span id="title-version">v2.0</span> ／ <a href="../">PC 版（最新）</a> ／ <a href="../sp/">スマホ版（最新）</a></div>
+    <div class="warn-text" id="title-file-warning" hidden>このページは安全な接続で開かれていないため、カメラ・マイクが使えない可能性があります。ローカルサーバーか GitHub Pages（HTTPS）で開いてください。</div>
+  </section>
+
+  <!-- ===== センサ許可 ===== -->
+  <section class="screen center-col" id="scr-permission">
+    <div class="panel center-col">
+      <div class="mono" id="perm-status">カメラとマイクの使用許可を求めています…</div>
+      <div id="perm-error"></div>
+      <div class="btn-row">
+        <button class="btn" id="btn-perm-retry" type="button" hidden>再試行</button>
+        <button class="btn" id="btn-perm-continue" type="button" hidden>このまま続行</button>
+        <button class="btn small" id="btn-perm-title" type="button">タイトルへ</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== キャリブレーション ===== -->
+  <section class="screen center-col" id="scr-calibrate">
+    <div class="panel center-col">
+      <div class="mono dim">CALIBRATION</div>
+      <div id="calib-msg">楽な姿勢で静止し、声を出さないでください</div>
+      <div class="calib-frame">
+        <video id="calib-preview" muted playsinline autoplay></video>
+        <div class="calib-overlay">
+          <i class="cb c-tl"></i><i class="cb c-tr"></i><i class="cb c-bl"></i><i class="cb c-br"></i>
+          <div class="calib-face"></div>
+          <div class="calib-scan"></div>
+          <div id="calib-readout"></div>
+          <div id="calib-label">被験者を識別中…</div>
+        </div>
+      </div>
+      <div id="calib-count">5</div>
+      <div id="calib-bar"><i></i></div>
+      <div id="calib-warning" hidden>
+        <div id="calib-warning-text">環境が不安定です。</div>
+        <div class="btn-row" style="margin-top:12px">
+          <button class="btn" id="btn-calib-redo" type="button">やり直す</button>
+          <button class="btn" id="btn-calib-continue" type="button">このまま続行</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== ステージ説明 ===== -->
+  <section class="screen center-col" id="scr-briefing">
+    <div class="panel center-col">
+      <div id="brief-title">TEST 01</div>
+      <div id="brief-text"></div>
+      <div class="warn-text" style="font-size:13px">※ イヤホンを着用してください</div>
+      <button class="btn" id="btn-brief-start" type="button">開始</button>
+    </div>
+  </section>
+
+  <!-- ===== プレイ ===== -->
+  <section class="screen" id="scr-play">
+    <!-- Stage 1 -->
+    <div class="stage" id="stage1">
+      <div id="s1-qnum">Q1 / 8</div>
+      <img id="s1-figure" alt="">
+      <canvas id="s1-cam" width="440" height="330"></canvas>
+      <div id="s1-question"></div>
+      <div id="s1-buttons">
+        <button class="btn" id="s1-yes" type="button" disabled>はい</button>
+        <button class="btn" id="s1-no" type="button" disabled>いいえ</button>
+      </div>
+      <div id="s1-timer"><div id="s1-timer-fill"></div></div>
+    </div>
+    <!-- Stage 2 -->
+    <div class="stage" id="stage2">
+      <div id="s2-field">
+        <img class="s2-entity entity" id="s2-entity-tl" alt="">
+        <img class="s2-entity entity" id="s2-entity-tr" alt="">
+        <img class="s2-entity entity" id="s2-entity-bl" alt="">
+        <img class="s2-entity entity" id="s2-entity-br" alt="">
+      </div>
+      <div id="s2-target"><div id="s2-dot"></div></div>
+      <div id="s2-guide"></div>
+      <div id="s2-phase"></div>
+      <div id="s2-breath">呼吸音を検知しています。息を止めてください<div class="meter"><i id="s2-breath-meter"></i></div></div>
+      <div id="s2-timer"></div>
+    </div>
+    <!-- Stage 3 -->
+    <div class="stage" id="stage3">
+      <div id="s3-bg"></div>
+      <div id="s3-error-layer"></div>
+      <div id="s3-status">被験者を監視中</div>
+      <div id="s3-threat">
+        <img id="s3-threat-entity" alt="">
+        <div class="s3-threat-text">見たくなければ、カメラを手で塞いでください</div>
+        <div class="meter"><i id="s3-threat-meter"></i></div>
+      </div>
+      <div id="s3-shout">
+        <div class="s3-shout-title">最後の認証：大声で叫んでください</div>
+        <div class="s3-shout-sub">2 秒間、声を出し続けると ECHO は停止します</div>
+        <div class="meter level"><i id="s3-shout-level"></i></div>
+        <div class="meter hold"><i id="s3-shout-meter"></i></div>
+      </div>
+      <div id="s3-hint">左下のボタンを長押しして強制終了してください</div>
+      <button id="s3-hold" type="button" aria-label="長押しで強制終了"><span class="hold-main">強制終了</span><span class="hold-sub">長押し</span></button>
+      <div id="s3-progress"><div id="s3-progress-fill"></div><div id="s3-progress-label">強制終了 0.0%</div></div>
+    </div>
+    <!-- 共通演出 -->
+    <div id="fx-scan"></div>
+    <div id="fx-vignette"></div>
+    <div id="fx-glitch"></div>
+    <div id="s2-cursor"></div>
+    <div id="ai-comment"></div>
+    <div id="echo-voice"></div>
+    <div id="score-panel"><div class="sp-time" id="sp-time">残り --</div><div class="sp-score">SCORE <b id="sp-score">0</b><span>/100</span></div></div>
+    <div id="obs-log"></div>
+    <div id="cover-black"><div>視覚入力が遮断されています</div></div>
+    <div id="cam-full"><canvas id="cam-full-canvas" width="640" height="360"></canvas><div id="cam-full-text"></div></div>
+    <div id="flash-layer"><img class="subliminal" id="subliminal" alt=""></div>
+  </section>
+
+  <!-- ===== 中断モーダル ===== -->
+  <section class="screen overlay center-col" id="scr-pause">
+    <div class="panel center-col">
+      <div id="pause-title">実験一時停止中</div>
+      <div class="dim" id="pause-reason"></div>
+      <div class="dim" style="font-size:13px">中断中の反応は記録されません。</div>
+      <div class="btn-row">
+        <button class="btn" id="btn-resume" type="button">再開</button>
+        <button class="btn" id="btn-restart-stage" type="button">ステージをやり直す</button>
+        <button class="btn danger" id="btn-pause-title" type="button">タイトルへ</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== ステージクリア ===== -->
+  <section class="screen center-col" id="scr-clear">
+    <div class="panel center-col">
+      <div id="clear-title">TEST 01 完了</div>
+      <div id="clear-score"></div>
+      <div id="clear-stats"></div>
+      <div class="btn-row">
+        <button class="btn" id="btn-next" type="button">次のテストへ</button>
+        <button class="btn" id="btn-retry-clear" type="button">リトライ</button>
+        <button class="btn" id="btn-select-clear" type="button">ステージ選択へ</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== ゲームオーバー ===== -->
+  <section class="screen center-col" id="scr-gameover">
+    <div id="go-bg"></div>
+    <img id="go-entity" alt="">
+    <div id="go-stage">被験者データ破損</div>
+    <div id="go-message"></div>
+    <div class="btn-row">
+      <button class="btn danger" id="btn-retry-go" type="button">リトライ</button>
+      <button class="btn" id="btn-select-go" type="button">ステージ選択へ</button>
+    </div>
+  </section>
+
+  <!-- ===== リザルト ===== -->
+  <section class="screen" id="scr-result">
+    <div class="result-head">
+      <h2>被験者実験プロファイル</h2>
+      <span id="result-id">ECHO-0000-0000</span>
+      <button class="btn small" id="btn-copy-id" type="button">ID をコピー</button>
+      <span class="warn-text" style="font-size:13px">この ID を事後アンケートに記入してください</span>
+    </div>
+    <div id="result-timeout" hidden></div>
+    <div id="result-score"></div>
+    <div class="result-grid">
+      <div id="result-stats"></div>
+      <div>
+        <div id="result-comment"></div>
+        <div id="result-flags"></div>
+      </div>
+    </div>
+    <canvas id="result-timeline" width="1200" height="140"></canvas>
+    <div class="btn-row">
+      <button class="btn survey" id="btn-survey" type="button">アンケートに回答する</button>
+      <button class="btn" id="btn-save-csv" type="button">CSV を保存（時系列）</button>
+      <button class="btn" id="btn-save-json" type="button">JSON を保存（集計＋イベント）</button>
+      <button class="btn" id="btn-result-title" type="button">タイトルへ</button>
+    </div>
+  </section>
+
+  <div id="survey-note" hidden></div>
+
+  <!-- ===== v3：完全な暗転 / 偽の終了 ===== -->
+  <div id="blackout"></div>
+  <div id="fake-end">
+    <div id="fake-end-text">まだ、終わっていません</div>
+    <canvas id="fake-face" width="320" height="240"></canvas>
+    <div id="fake-face-text"></div>
+  </div>
+
+  <!-- ===== 未保存確認モーダル ===== -->
+  <section class="screen overlay modal center-col" id="modal-unsaved">
+    <div class="panel center-col">
+      <div>測定データがまだ保存されていません。タイトルへ戻るとデータは失われます。</div>
+      <div class="btn-row">
+        <button class="btn" id="btn-unsaved-stay" type="button">戻って保存する</button>
+        <button class="btn danger" id="btn-unsaved-leave" type="button">保存せずにタイトルへ</button>
+      </div>
+    </div>
+  </section>
+</div>
+
+<!-- 解析用（非表示） -->
+<video id="cam" muted playsinline autoplay style="display:none"></video>
+<canvas id="motion-canvas" width="64" height="48" style="display:none"></canvas>
+<pre id="debug-panel" hidden></pre>
+
+<!-- 読み込み順は変えないこと（config → core → horror → stages → game） -->
+<script src="./js/config.js"></script>
+<script src="./js/core.js"></script>
+<script src="./js/horror.js"></script>
+<script src="./js/stages.js"></script>
+<script src="./js/game.js"></script>
+<script src="./js/mobile.js"></script>
+</body>
+</html>

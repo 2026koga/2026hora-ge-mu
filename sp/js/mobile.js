@@ -83,17 +83,7 @@ const Mobile = {
   },
 
   // v4.2：アンケートは本物のリンク（<a>）にする。スマホのブラウザは、ボタンから window.open で開く新しいタブを止めることがあるため
-  surveyUrl() {
-    const S = CONFIG.survey;
-    const url = new URL(S.formUrl);
-    if (S.idEntry) {
-      url.searchParams.set('usp', 'pp_url');
-      url.searchParams.set(S.idEntry, Recorder.subjectId);
-      if (S.versionEntry) url.searchParams.set(S.versionEntry, CONFIG.version);
-    }
-    return url.toString();
-  },
-
+  // v4.4：リンク先は Recorder.surveyUrl()（ID と結果の数値の事前入力に対応）
   setupSurveyLink() {
     const old = $('btn-survey');
     const a = document.createElement('a');
@@ -102,23 +92,20 @@ const Mobile = {
     a.textContent = old.textContent;
     a.target = '_blank';
     a.rel = 'noopener';
-    a.href = CONFIG.survey.formUrl;
+    a.href = CONFIG.survey.prefillUrl ? '#' : CONFIG.survey.formUrl;
     old.replaceWith(a);   // PC 版の click 処理（window.open）は外れる
     a.addEventListener('click', () => {
       const S = CONFIG.survey;
-      a.href = Mobile.surveyUrl();
-      if (!S.idEntry) Game.copyId();
-      Recorder.event('survey_open', { prefilled: !!S.idEntry, autoSaved: S.autoSave && !Recorder.surveySaved, via: 'link' });
-      if (S.autoSave && !Recorder.surveySaved) {
+      a.href = Recorder.surveyUrl();   // 押した時点の結果を入れる
+      if (!Recorder.surveyPrefilled()) Game.copyId();
+      const saved = S.autoSave && !Recorder.surveySaved;
+      Recorder.event('survey_open', { prefilled: Recorder.surveyPrefilled(), withData: Recorder.surveySendsData(), autoSaved: saved, via: 'link' });
+      if (saved) {
         Recorder.download(`${Recorder.subjectId}_timeseries.csv`, Recorder.toCSV(), 'text/csv;charset=utf-8');
         Recorder.download(`${Recorder.subjectId}_profile.json`, Recorder.toJSON(), 'application/json');
         Recorder.surveySaved = true;
       }
-      const note = $('survey-note');
-      note.innerHTML = S.idEntry
-        ? 'アンケートを新しいタブで開きました（被験者 ID は入力済みです）。'
-        : `アンケートを新しいタブで開きました。<br>最初の質問に、被験者 ID <b>${escapeHtml(Recorder.subjectId)}</b> を入力してください（コピー済み）。<br>開かない場合は <a href="${a.href}" target="_blank" rel="noopener">ここをタップ</a>`;
-      note.hidden = false;
+      Game.showSurveyNote(saved, a.href);
       // リンクの通常の動き（新しいタブで開く）はそのまま
     });
   },
@@ -240,7 +227,7 @@ CONFIG.mobile = {
   Game.showResult = function () {
     origShow.call(Game);
     const a = $('btn-survey');
-    if (a && a.tagName === 'A') a.href = Mobile.surveyUrl();
+    if (a && a.tagName === 'A') a.href = Recorder.surveyUrl();
     $('scr-result').scrollTop = 0;
   };
 

@@ -904,24 +904,63 @@ const Recorder = {
     }, null, 2);
   },
 
+  // v4.4：アンケートに入れる結果の数値（1 行、カンマ区切り。項目の順番は README の「結果データの列」）
+  //   映像・音声は含まない。各テストの集計とスコアだけ
+  resultCode() {
+    const sum = Recorder.summary();
+    const T = sum.total;
+    const r1 = x => x == null || isNaN(x) ? '' : (Math.round(x * 10) / 10);
+    const pct = x => x == null || isNaN(x) ? '' : Math.round(x * 1000) / 10;
+    const base = m => m ? [m.score, m.outcome, r1(m.timeMs / 1000), pct(m.maxM), pct(m.avgM), r1(m.maxDbRel), m.spikesMotion, m.spikesAudio, pct(m.stillRate)] : ['', '', '', '', '', '', '', '', ''];
+    const m1 = sum.stages[1], m2 = sum.stages[2], m3 = sum.stages[3];
+    const out = ['E1', CONFIG.version, /sp$/.test(CONFIG.version) ? 'sp' : 'pc', Sensors.hasCam ? 1 : 0, Sensors.hasMic ? 1 : 0,
+      T.score, T.score100, T.rank, Recorder.flags.totalTimeout ? 1 : 0, Recorder.flags.unstableEnv ? 1 : 0,
+      ...base(m1), m1 ? pct(m1.reactionRate) : '', m1 && m1.avgLatency != null ? Math.round(m1.avgLatency) : '',
+      ...base(m2), m2 && m2.scareLatency != null ? Math.round(m2.scareLatency) : '', m2 && m2.breathOkRate != null ? pct(m2.breathOkRate) : '',
+      ...base(m3), m3 && m3.scoreDetail ? m3.scoreDetail.progress : '', m3 && m3.scoreDetail ? m3.scoreDetail.closed : '', m3 ? (m3.coverThreat || '') : ''];
+    return out.map(v => String(v).replace(/[,\s"]/g, '')).join(',');
+  },
+
+  // v4.4：アンケートの URL（事前入力 URL があれば、ID と結果の数値を入れる）
+  surveyUrl() {
+    const S = CONFIG.survey;
+    if (S.prefillUrl) {
+      return S.prefillUrl
+        .split('ECHOID').join(encodeURIComponent(Recorder.subjectId))
+        .split('ECHODATA').join(encodeURIComponent(Recorder.resultCode()));
+    }
+    const url = new URL(S.formUrl);
+    if (S.idEntry) {   // Google フォーム用（v3）
+      url.searchParams.set('usp', 'pp_url');
+      url.searchParams.set(S.idEntry, Recorder.subjectId);
+      if (S.versionEntry) url.searchParams.set(S.versionEntry, CONFIG.version);
+    }
+    return url.toString();
+  },
+
+  // v4.4：ID が自動で入るか
+  surveyPrefilled() {
+    const S = CONFIG.survey;
+    return S.prefillUrl ? S.prefillUrl.includes('ECHOID') : !!S.idEntry;
+  },
+
+  // v4.4：結果の数値もアンケートに入るか
+  surveySendsData() {
+    return !!CONFIG.survey.prefillUrl && CONFIG.survey.prefillUrl.includes('ECHODATA');
+  },
+
   // v3：アンケートを開く（先に CSV と JSON を自動保存し、被験者 ID を自動入力する）
   // ※ポップアップを止められないよう、必ずボタンのクリックから同期的に呼ぶ
   openSurvey() {
     const S = CONFIG.survey;
-    Recorder.event('survey_open', { prefilled: !!S.idEntry, autoSaved: S.autoSave && !Recorder.surveySaved });
+    Recorder.event('survey_open', { prefilled: Recorder.surveyPrefilled(), withData: Recorder.surveySendsData(), autoSaved: S.autoSave && !Recorder.surveySaved });
     if (S.autoSave && !Recorder.surveySaved) {
       Recorder.download(`${Recorder.subjectId}_timeseries.csv`, Recorder.toCSV(), 'text/csv;charset=utf-8');
       Recorder.download(`${Recorder.subjectId}_profile.json`, Recorder.toJSON(), 'application/json');
       Recorder.surveySaved = true;
     }
-    const url = new URL(S.formUrl);
-    if (S.idEntry) {
-      url.searchParams.set('usp', 'pp_url');
-      url.searchParams.set(S.idEntry, Recorder.subjectId);
-      if (S.versionEntry) url.searchParams.set(S.versionEntry, CONFIG.version);
-    }
-    window.open(url.toString(), '_blank', 'noopener');
-    return !!S.idEntry;
+    window.open(Recorder.surveyUrl(), '_blank', 'noopener');
+    return Recorder.surveyPrefilled();
   },
 
   download(name, text, mime) {

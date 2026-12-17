@@ -15,15 +15,19 @@ const TOTAL_DURATION = 300;         // v4.1：全体の制限時間（秒）。�
    CONFIG：閾値と係数（予備実験ではここを調整する）
    ========================================================= */
 const CONFIG = {
-  version: '4.3-sp',   // スマホ版（PC 版のデータと区別できるように）
+  version: '4.4-sp',   // スマホ版（PC 版のデータと区別できるように）
   // アンケート（v4.2 から Microsoft Forms）。被験者 ID の事前入力を使う場合は idEntry を設定する
   //   例：idEntry: 'entry.123456789' → 開くときに ID が自動入力される
   //   空のままなら、ID をクリップボードにコピーしてからフォームを開く
+  // v4.4：Microsoft Forms の「事前入力された URL」を prefillUrl に入れると、被験者 ID と結果の数値を回答欄に自動で入れて開く
+  //   作り方：ID の欄に ECHOID、結果の欄に ECHODATA と入れて「事前入力された URL を取得」→ その URL をそのまま貼る
+  //   空のままなら formUrl を開き、ID をコピーして貼り付けてもらう
   survey: {
     formUrl: 'https://forms.cloud.microsoft/r/WDpWZhET5f',
+    prefillUrl: '',                 // 例：'https://forms.office.com/Pages/ResponsePage.aspx?id=…&r…=ECHOID&r…=ECHODATA'
     idEntry: '',                    // 被験者 ID の質問（例：'entry.123456789'）
     versionEntry: '',               // バージョン番号の質問（フォームに無ければ空のまま）
-    autoSave: true                  // フォームを開く前に CSV と JSON を自動保存する
+    autoSave: false                 // v4.4：参加者の端末にファイルを残さない（true でフォームを開く前に CSV と JSON を自動保存）
   },
   assets: {
     timeoutMs: 5000                 // （v3.3 以降は使わない：写真ファイルは読み込み終わるまで待つ）
