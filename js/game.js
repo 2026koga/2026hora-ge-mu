@@ -33,6 +33,13 @@ const Game = {
     HUD.setRecording(false);
     $('title-version').textContent = 'v' + CONFIG.version;
     if (Recorder.surveySendsData()) $('notice-send').hidden = false;   // v4.4：結果の数値をアンケートで研究者に送ることを説明する
+    if (Game.pasteMode()) {   // v4.4.1：貼り付けで集める場合の説明と、ボタン・案内の文言
+      const ns = $('notice-send');
+      ns.innerHTML = '<strong>終了後、結果の数値（スコアと、動き・音量の集計）をアンケートに貼り付けて送信してもらいます。送信すると研究者に届きます。</strong>映像・音声は含みません。研究以外には使いません。';
+      ns.hidden = false;
+      $('btn-copy-id').textContent = Game.copyLabel();
+      $('result-id-hint').textContent = 'ID と結果をコピーして、アンケートの被験者 ID の欄に貼り付けてください';
+    }
     if (CONFIG.timeLimits.totalSec > 0) $('time-note').textContent = `所要時間：約 4〜5 分（全体の制限時間 ${Math.round(CONFIG.timeLimits.totalSec / 60 * 10) / 10} 分。時間になると結果画面に移り、被験者コードとスコアを表示します）`;
     Assets.load();
     requestAnimationFrame(Game.loop);
@@ -317,6 +324,8 @@ const Game = {
       note.innerHTML = `${head}<br>被験者 ID と結果の数値は入力済みです。<b>結果の欄は変更せずに</b>、そのまま回答・送信してください。${fb}`;
     } else if (Recorder.surveyPrefilled()) {
       note.innerHTML = `${head}（被験者 ID は入力済みです）${fb}`;
+    } else if (Game.pasteMode()) {
+      note.innerHTML = `${head}<br><b>被験者 ID と結果の数値をコピーしました。</b>アンケートの被験者 ID の欄に、そのまま全部貼り付けてください（長い文字列ですが、消さずに貼ってください）。<br>貼り付けられない場合は、被験者 ID <b>${escapeHtml(Recorder.subjectId)}</b> だけを入力してください。${fb}`;
     } else {
       note.innerHTML = `${head}<br>最初の質問に、被験者 ID <b>${escapeHtml(Recorder.subjectId)}</b> を貼り付けてください（コピー済み。貼り付けられない場合は、この ID を入力してください）。${fb}`;
     }
@@ -569,12 +578,22 @@ const Game = {
     return html;
   },
 
+  // v4.4.1：結果の数値を貼り付けで集めるか（事前入力 URL が無く、pasteData が true のとき）
+  pasteMode() {
+    return !!CONFIG.survey.pasteData && !Recorder.surveySendsData();
+  },
+
+  copyLabel() {
+    return Game.pasteMode() ? 'ID と結果をコピー' : 'ID をコピー';
+  },
+
   async copyId() {
-    const id = Recorder.subjectId;
+    // v4.4.1：貼り付けで集める場合は「ID 半角スペース 結果の数値」をまとめてコピーする
+    const id = Game.pasteMode() ? `${Recorder.subjectId} ${Recorder.resultCode()}` : Recorder.subjectId;
     const btn = $('btn-copy-id');
     const done = ok => {
       btn.textContent = ok ? 'コピーしました' : 'コピーできませんでした';
-      setTimeout(() => { btn.textContent = 'ID をコピー'; }, 1500);
+      setTimeout(() => { btn.textContent = Game.copyLabel(); }, 1500);
     };
     try {
       await navigator.clipboard.writeText(id);

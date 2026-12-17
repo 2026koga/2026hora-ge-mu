@@ -15,7 +15,7 @@ const TOTAL_DURATION = 300;         // v4.1：全体の制限時間（秒）。�
    CONFIG：閾値と係数（予備実験ではここを調整する）
    ========================================================= */
 const CONFIG = {
-  version: '4.4',
+  version: '4.4.1',
   // アンケート（v4.2 から Microsoft Forms）。被験者 ID の事前入力を使う場合は idEntry を設定する
   //   例：idEntry: 'entry.123456789' → 開くときに ID が自動入力される
   //   空のままなら、ID をクリップボードにコピーしてからフォームを開く
@@ -27,6 +27,7 @@ const CONFIG = {
     prefillUrl: '',                 // 例：'https://forms.office.com/Pages/ResponsePage.aspx?id=…&r…=ECHOID&r…=ECHODATA'
     idEntry: '',                    // 被験者 ID の質問（例：'entry.123456789'）
     versionEntry: '',               // バージョン番号の質問（フォームに無ければ空のまま）
+    pasteData: true,                // v4.4.1：事前入力 URL が無いとき、「ID をコピー」で ID と結果の数値をまとめてコピーし、アンケートの ID 欄に貼ってもらう
     autoSave: false                 // v4.4：参加者の端末にファイルを残さない（true でフォームを開く前に CSV と JSON を自動保存）
   },
   assets: {
