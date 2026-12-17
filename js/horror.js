@@ -31,6 +31,10 @@ const CamFX = {
     CamFX.face = document.createElement('canvas');
     CamFX.face.width = 320;
     CamFX.face.height = 240;
+    // v4.3：確定前の顔の画像（すぐにカメラが塞がれたら、手の画像なので捨てる）
+    CamFX.pend = document.createElement('canvas');
+    CamFX.pend.width = 320;
+    CamFX.pend.height = 240;
   },
 
   setEntity(url) {
@@ -156,18 +160,41 @@ const CamFX = {
   },
 
   // v3：驚愕スパイクが最大だった瞬間の顔を、メモリ内の canvas に一時保持する（保存・送信しない）
+  // v4.3：いったん「確定前」に置き、その後しばらくカメラが塞がれなかったら確定する（commitFace）
+  pendMag: 0, pendMeta: null, pendAt: 0,
   captureFace(mag, meta) {
     const v = Sensors.video;
-    if (!Sensors.hasCam || !v || v.readyState < 2 || !CamFX.face || mag <= CamFX.faceMag) return;
-    const ctx = CamFX.face.getContext('2d');
+    if (!Sensors.hasCam || !v || v.readyState < 2 || !CamFX.face || mag <= CamFX.faceMag || mag <= CamFX.pendMag) return;
+    if (Sensors.coverIgnoring || Sensors.covered) return;
+    const ctx = CamFX.pend.getContext('2d');
     ctx.save();
     ctx.filter = 'grayscale(1) contrast(1.35) brightness(0.95)';
     ctx.translate(CamFX.face.width, 0);
     ctx.scale(-1, 1);
     ctx.drawImage(v, 0, 0, CamFX.face.width, CamFX.face.height);
     ctx.restore();
-    CamFX.faceMag = mag;
-    CamFX.faceMeta = meta;
+    CamFX.pendMag = mag;
+    CamFX.pendMeta = meta;
+    CamFX.pendAt = now();
+  },
+
+  // v4.3：確定前の顔を確定する（force = 結果画面に移るときなど、待たずに確定）
+  commitFace(t, force) {
+    if (!CamFX.pendMeta) return;
+    if (Sensors.covered || Sensors.coverCand) return;   // 塞ぎかけ・塞いでいる間は決めない
+    if (!force && t - CamFX.pendAt < CONFIG.horror.faceCommitDelayMs) return;
+    const ctx = CamFX.face.getContext('2d');
+    ctx.clearRect(0, 0, CamFX.face.width, CamFX.face.height);
+    ctx.drawImage(CamFX.pend, 0, 0);
+    CamFX.faceMag = CamFX.pendMag;
+    CamFX.faceMeta = CamFX.pendMeta;
+    CamFX.pendMag = 0; CamFX.pendMeta = null;
+  },
+
+  // v4.3：カメラを塞ぎ始めた時刻より前 ms 以内に撮った確定前の顔は、手の画像なので捨てる
+  dropPendingFace(sinceWall) {
+    if (CamFX.pendMeta && CamFX.pendAt >= sinceWall) { CamFX.pendMag = 0; CamFX.pendMeta = null; return true; }
+    return false;
   },
 
   hasFace() {
@@ -179,6 +206,9 @@ const CamFX = {
     if (CamFX.face) CamFX.face.getContext('2d').clearRect(0, 0, CamFX.face.width, CamFX.face.height);
     CamFX.faceMag = 0;
     CamFX.faceMeta = null;
+    CamFX.pendMag = 0;
+    CamFX.pendMeta = null;
+    if (CamFX.pend) CamFX.pend.getContext('2d').clearRect(0, 0, CamFX.pend.width, CamFX.pend.height);
     CamFX.history = [];
   }
 };

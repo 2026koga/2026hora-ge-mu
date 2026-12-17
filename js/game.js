@@ -307,6 +307,24 @@ const Game = {
     Game.go('title');
   },
 
+  /* ---------- v4.3：カメラを塞いだときの後処理 ---------- */
+  // 暗くなり始めた時刻（darkSince）より前の少しの間の「動き」は、カメラに手を近づける動きなので無効にする
+  onCoverStart(darkSince) {
+    const H = CONFIG.horror;
+    const fromWall = darkSince - H.coverPreIgnoreMs;
+    const droppedFace = CamFX.dropPendingFace(fromWall);
+    const st = Recorder.current;
+    if (!st || Game.state !== 'play') return;
+    const fromMs = Math.round((Game.stageTime - (now() - fromWall) / 1000) * 1000);   // ステージ内の時刻に直す
+    let voided = 0, flagged = 0;
+    st.events.forEach(e => {
+      if (e.type === 'spike' && e.kind === 'motion' && !e.voided && e.t >= fromMs) { e.voided = 'cover'; voided++; }
+    });
+    st.samples.forEach(s => { if (s.t >= fromMs && !s.coverIgnored) { s.coverIgnored = 1; flagged++; } });
+    if (Game.stage === 3 && typeof Stage3 !== 'undefined' && Stage3.restoreProgressSince) Stage3.restoreProgressSince(fromMs);
+    Recorder.event('cover_motion_ignored', { fromMs, voidedSpikes: voided, flaggedSamples: flagged, droppedFace });
+  },
+
   /* ---------- v4.1：全体の制限時間 ---------- */
   totalLeftSec(t = now()) {
     if (!Game.totalStart) return null;
@@ -387,6 +405,7 @@ const Game = {
 
   scheduleFakeEnd() {
     Game.cancelFakeEnd();
+    CamFX.commitFace(now(), true);   // v4.3：確定前の顔があれば確定する
     const at = (ms, fn) => Game.fakeTimers.push(setTimeout(() => { if (Game.state === 'result') fn(); }, ms));
     at(2500, () => {
       $('scr-result').classList.add('result-glitch');
@@ -638,6 +657,7 @@ const Game = {
     Game.lastFrame = t;
 
     const spikes = Sensors.ready ? Sensors.update(t) : [];
+    CamFX.commitFace(t, false);   // v4.3
     Game.updateTotalTimer(t);   // v4.1
     if (Game.state === 'calibrate') Game.updateCalibration(t);
 

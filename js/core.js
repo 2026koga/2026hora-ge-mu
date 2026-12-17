@@ -332,6 +332,9 @@ const Sensors = {
   rawMc: 0, rawMe: 0, emaMc: 0, emaMe: 0, Mc: 0, Me: 0,
   // v3：映像の平均の明るさと、カメラを手で塞いでいるか
   luma: 0, lumaRef: 0, covered: false, coverCand: 0,
+  coverReleaseUntil: 0,   // v4.3：手を離したあと、動きを測らない時刻まで
+  expectCoverUntil: 0,    // v4.3：「カメラを塞いで」の指示中は動きを測らない（Infinity = 指示中）
+  coverIgnoring: false,   // v4.3：いま塞ぐ前後のため動きを測っていないか
   dBInst: -100,
   dB: -100,
   V: 0,
@@ -422,14 +425,19 @@ const Sensors = {
       if (!Sensors.coverCand) Sensors.coverCand = t;
       if (t - Sensors.coverCand >= H.coverHoldMs) {
         Sensors.covered = true;
+        const darkSince = Sensors.coverCand;
         Sensors.coverCand = 0;
         Sensors.suppressMotion(400);     // 塞いだ瞬間の明るさの変化を「動き」と数えない
+        // v4.3：暗くなり始める前の手の動き（カメラに手を近づける動き）を、あとから無効にする
+        if (typeof Game !== 'undefined' && Game.onCoverStart) Game.onCoverStart(darkSince);
       }
     } else if (!dark) {
       Sensors.coverCand = 0;
       if (Sensors.covered) {
         Sensors.covered = false;
         Sensors.suppressMotion(400);     // 手を離した瞬間も同様
+        // v4.3：手を離したあとしばらくは動きを測らない（手を離す動き・カメラの明るさの再調整を驚きと数えない）
+        Sensors.coverReleaseUntil = t + H.coverReleaseIgnoreMs;
       }
     }
     const cal = Sensors.calib;
@@ -442,6 +450,17 @@ const Sensors = {
 
   base() {
     return Sensors.baseline || CONFIG.calibration.defaults;
+  },
+
+  // v4.3：カメラを塞ぐ前後で、動きを測らない時間か
+  //   暗くなりかけている間・塞いでいる間・手を離してから一定時間・「カメラを塞いで」の指示中
+  coverIgnoreActive(t) {
+    return Sensors.covered || !!Sensors.coverCand || t < Sensors.coverReleaseUntil || t < Sensors.expectCoverUntil;
+  },
+
+  // v4.3：「カメラを塞いで」の指示の開始（on=true）と終了（on=false）。終了後も少しのあいだ動きを測らない
+  expectCover(on) {
+    Sensors.expectCoverUntil = on ? Infinity : now() + CONFIG.horror.coverReleaseIgnoreMs;
   },
 
   // フラッシュ等で画面の光が変わる間は動体解析を止め、反射を動きと誤検知しない
@@ -467,9 +486,18 @@ const Sensors = {
     const d = Sensors.cctx.getImageData(0, 0, W, H).data;
     // v3：平均の明るさから「カメラを手で塞いだ」を判定する
     Sensors.updateCover(d, t);
-    if (t < Sensors.suppressUntil || Sensors.covered) {
+    // v4.3：塞ぐ前後は動きを 0 にして測らない（驚愕スパイク・顔の画像・TEST 03 の巻き戻しにも使われない）
+    Sensors.coverIgnoring = Sensors.hasCam && Sensors.coverIgnoreActive(t);
+    if (t < Sensors.suppressUntil || Sensors.coverIgnoring) {
       Sensors.hasPrev = false;
-      if (Sensors.covered) { Sensors.M = 0; Sensors.Mc = 0; Sensors.Me = 0; Sensors.rawMotion = 0; }
+      if (Sensors.coverIgnoring) {
+        Sensors.M = 0; Sensors.Mc = 0; Sensors.Me = 0; Sensors.rawMotion = 0; Sensors.motionFresh = false;
+        // 平滑化の値も平常時に戻す（手の動きの名残りが、測定再開後の M に残らないように）
+        const b0 = Sensors.base(), D0 = CONFIG.calibration.defaults;
+        Sensors.emaMotion = b0.muM;
+        Sensors.emaMc = b0.muMc != null ? b0.muMc : D0.muMc;
+        Sensors.emaMe = b0.muMe != null ? b0.muMe : D0.muMe;
+      }
       return;
     }
     const x0 = Math.floor(W * C.roi.left), x1 = Math.ceil(W * C.roi.right);
@@ -660,7 +688,9 @@ const Recorder = {
       Me: +Sensors.Me.toFixed(4),
       // v3 で追加
       covered: Sensors.covered ? 1 : 0,
-      luma: Math.round(Sensors.luma)
+      luma: Math.round(Sensors.luma),
+      // v4.3 で追加：塞ぐ前後のため動きを測っていない（または、あとから無効にした）なら 1
+      coverIgnored: Sensors.coverIgnoring ? 1 : 0
     });
   },
 
@@ -692,14 +722,15 @@ const Recorder = {
     const S = st.samples;
     let maxM = 0, maxDb = 0, sumM = 0, sumDb = 0, still = 0;
     S.forEach((s, i) => {
-      if (s.M > maxM) maxM = s.M;
+      const m = s.coverIgnored ? 0 : s.M;   // v4.3：塞ぐ前後の手の動きは数えない（記録した値は CSV にそのまま残る）
+      if (m > maxM) maxM = m;
       if (i === 0 || s.dBRel > maxDb) maxDb = s.dBRel;
-      sumM += s.M;
+      sumM += m;
       sumDb += s.dBRel;
-      if (s.M < CONFIG.still.threshold) still++;
+      if (m < CONFIG.still.threshold) still++;
     });
     const k = S.length || 1;
-    const spikes = st.events.filter(e => e.type === 'spike');
+    const spikes = st.events.filter(e => e.type === 'spike' && !e.voided);   // v4.3：塞ぐ前後で無効にした驚愕スパイクは数えない
     const res = {
       n,
       attempt: st.attempt,
@@ -826,14 +857,15 @@ const Recorder = {
     // v4.1：さらに末尾に「全体の制限時間（秒）」「全体の時間切れで終わったか（1/0）」を追加
     // v4：末尾に「ステージのスコア」「総合スコア（合計）」「そのステージの制限時間（秒）」を追加
     const sum = Recorder.summary();
-    const rows = ['subject_id,stage,attempt,t_ms,raw_motion,M,dB,dB_rel,V,anomaly,M_center,M_edge,version,covered,luma,stage_score,total_score,stage_time_limit,total_time_limit,total_timeout'];
+    const rows = ['subject_id,stage,attempt,t_ms,raw_motion,M,dB,dB_rel,V,anomaly,M_center,M_edge,version,covered,luma,stage_score,total_score,stage_time_limit,total_time_limit,total_timeout,cover_ignored'];
     [1, 2, 3].forEach(n => {
       const st = Recorder.stages[n];
       if (!st) return;
       st.samples.forEach(s => {
         rows.push([Recorder.subjectId, n, st.attempt, s.t, s.raw, s.M, s.dB, s.dBRel, s.V, s.anomaly, s.Mc, s.Me, CONFIG.version, s.covered, s.luma,
           sum.stages[n] ? sum.stages[n].score : '', sum.total.score, Score.timeLimit(n),
-          CONFIG.timeLimits.totalSec, Recorder.flags.totalTimeout ? 1 : 0].join(','));   // v4.1 で 2 列追加
+          CONFIG.timeLimits.totalSec, Recorder.flags.totalTimeout ? 1 : 0,   // v4.1 で 2 列追加
+          s.coverIgnored ? 1 : 0].join(','));                                 // v4.3 で 1 列追加
       });
     });
     return '﻿' + rows.join('\r\n');

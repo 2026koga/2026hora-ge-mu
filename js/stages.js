@@ -665,8 +665,9 @@ const Stage3 = {
     Object.assign(Stage3, {
       t: 0, progress: 0, holding: false, spawnClock: 0, spawned: 0, normalSpawned: 0, closed: 0, calm: 0,
       autoClock: 0, errors: [], finishing: false, invertCd: 0, mode: '', recalled: false,
-      chaseIdx: 0, delayIdx: 0, trapIdx: 0, threat: null, shout: null
+      chaseIdx: 0, delayIdx: 0, trapIdx: 0, threat: null, shout: null, progHist: []
     });
+    Sensors.expectCoverUntil = 0;   // v4.3
     $('s3-error-layer').innerHTML = '';
     $('s3-bg').style.opacity = Assets.urls.error ? String(CONFIG.stage3.bgMinOpacity) : '0';
     $('s3-progress').classList.remove('is-holding');
@@ -834,6 +835,7 @@ const Stage3 = {
       th.state = 'active';
       th.t0 = Stage3.t;
       $('s3-threat').classList.add('is-on');
+      Sensors.expectCover(true);   // v4.3：塞ぐ指示の間は、手の動きを驚きと数えない
       Audio3D.knocks({ from: -1, to: 0, count: 9, interval: C.coverWindowSec / 10, volFrom: 0.08, volTo: 0.4 });
       Audio3D.setHeartbeat(true);
       Audio3D.hbLevel = 0.9;
@@ -850,6 +852,7 @@ const Stage3 = {
     $('s3-threat-meter').style.width = Math.min(100, th.cover / C.coverNeedSec * 100) + '%';
     if (th.cover >= C.coverNeedSec) {
       th.state = 'done';
+      Sensors.expectCover(false);   // v4.3：手を離す時間を見込んで、少しのあいだ測らない
       $('s3-threat').classList.remove('is-on');
       Recorder.event('cover_threat_result', { result: 'covered', coverMs: Math.round(th.cover * 1000), timeMs: Math.round((Stage3.t - th.t0) * 1000) });
       if (Recorder.current) Recorder.current.live.cover = 'covered';
@@ -858,6 +861,7 @@ const Stage3 = {
     }
     if (p >= 1) {
       th.state = 'done';
+      Sensors.expectCover(false);   // v4.3
       $('s3-threat').classList.remove('is-on');
       Stage3.trap(-1);
       for (let i = 0; i < C.coverFailErrors; i++) Stage3.spawnError();
@@ -1038,6 +1042,10 @@ const Stage3 = {
       }
     });
 
+    // v4.3：進捗の履歴（カメラを塞いだとき、手を近づける動きで戻った分を元に戻すため）
+    const nowMs = Math.round(Game.stageTime * 1000);
+    Stage3.progHist.push({ t: nowMs, p: Stage3.progress });
+    while (Stage3.progHist.length && Stage3.progHist[0].t < nowMs - 4000) Stage3.progHist.shift();
     // 進捗：押している ＋ 動いていない ＋ カメラを塞いでいない ときだけ進む。大きく動くと戻る
     const n = Stage3.errors.length;
     const errF = n >= C.errStopAt ? 0 : (n >= C.errSlowAt ? C.errSlowFactor : 1);
@@ -1082,7 +1090,19 @@ const Stage3 = {
 
   onResume() {},
 
+  // v4.3：手を近づける動きで戻った進捗を取り消す（fromMs はステージ内の時刻）
+  restoreProgressSince(fromMs) {
+    // 手を近づけ始めてから暗くなるまでの間で、いちばん進んでいた値に戻す
+    const h = (Stage3.progHist || []).filter(x => x.t >= fromMs);
+    const before = h.length ? Math.max(...h.map(x => x.p)) : null;
+    if (before != null && before > Stage3.progress) {
+      Recorder.event('progress_restored', { from: +Stage3.progress.toFixed(2), to: +before.toFixed(2) });
+      Stage3.progress = before;
+    }
+  },
+
   end() {
+    Sensors.expectCoverUntil = 0;   // v4.3
     Stage3.setHolding(false);
     Stage3.removeAll();
     Stage3.finishing = false;
