@@ -20,6 +20,7 @@
   - 同じ条件で、スマホ版は 1 秒 5〜8 コマ → 30〜50 コマ、TEST 03 は 60 秒で終わるようになった
 - **スマホ版のアンケート**：ボタンを本物のリンクにした（スマホのブラウザが新しいタブを止めないように）。開かないときは案内に「ここをタップ」のリンクを表示
 - 記録の項目は変更なし（version が 4.2 / 4.2-sp になる）
+- **アンケートを Microsoft Forms に変更**（`https://forms.cloud.microsoft/r/WDpWZhET5f`。PC 版・スマホ版の両方。旧版フォルダは元の Google フォームのまま）。ID はボタンを押したときにコピーされるので、フォームの ID 欄に貼り付けてもらう
 
 ## スマホ版（v4.2-sp、`sp/` フォルダ）
 
@@ -101,6 +102,8 @@ PC 版（v4.1）をもとにした別バージョン。PC 版のファイルは�
 - **記録**：CSV の末尾に `covered`・`luma` 列。JSON に叫びの最大音量・カメラを塞いだ合計時間・脅威の結果・罠の回数と、新しいイベント（`blackout_start`・`cover_start`・`cover_end`・`cover_threat_result`・`shout_result`・`trap_triggered`・`special_window`・`recall`・`echo_on`・`fake_end`・`survey_open` など）
 
 ### アンケートの被験者 ID を自動入力にするには
+※ v4.2 から Microsoft Forms を使用中。下の手順は Google フォームの場合（v4.1 以前）。Microsoft Forms で自動入力にするには、「…」→「事前入力された URL を取得」で作った URL が必要
+
 1. Google フォームの編集画面で、右上の「︙」→「事前入力した URL を取得」
 2. 被験者 ID の欄に `TEST` と入れて「リンクを取得」→「リンクをコピー」
 3. コピーした URL の中の `entry.数字=TEST` の `entry.数字` の部分を、`js/config.js` の `survey.idEntry` に入れる（例：`idEntry: 'entry.123456789'`）

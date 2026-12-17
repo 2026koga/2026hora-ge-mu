@@ -16,11 +16,11 @@ const TOTAL_DURATION = 300;         // v4.1：全体の制限時間（秒）。�
    ========================================================= */
 const CONFIG = {
   version: '4.2-sp',   // スマホ版（PC 版のデータと区別できるように）
-  // v3：アンケート（Google フォーム）。被験者 ID 欄の entry 番号が分かったら idEntry に入れる
+  // アンケート（v4.2 から Microsoft Forms）。被験者 ID の事前入力を使う場合は idEntry を設定する
   //   例：idEntry: 'entry.123456789' → 開くときに ID が自動入力される
   //   空のままなら、ID をクリップボードにコピーしてからフォームを開く
   survey: {
-    formUrl: 'https://docs.google.com/forms/d/e/1FAIpQLScRpYZTf9MWR0w-OlBDn0r5kPdE28oSMxeT7wNddw_4WyDiHw/viewform',
+    formUrl: 'https://forms.cloud.microsoft/r/WDpWZhET5f',
     idEntry: '',                    // 被験者 ID の質問（例：'entry.123456789'）
     versionEntry: '',               // バージョン番号の質問（フォームに無ければ空のまま）
     autoSave: true                  // フォームを開く前に CSV と JSON を自動保存する
