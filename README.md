@@ -2,8 +2,8 @@
 
 感情反応測定システム「ECHO」の被験者として3つのテストを受ける、メタ構造の実験室ホラーです。カメラ（体の動き）とマイク（声・息）の反応が、そのまま演出と測定結果になります。
 
-- 最新版（v4.4.1）：`https://2026koga.github.io/2026hora-ge-mu/`
-- スマホ版（v4.4.1-sp）：`https://2026koga.github.io/2026hora-ge-mu/sp/`
+- 最新版（v4.4.2）：`https://2026koga.github.io/2026hora-ge-mu/`
+- スマホ版（v4.4.2-sp）：`https://2026koga.github.io/2026hora-ge-mu/sp/`
 - 旧版（v4.3）：PC 版 `…/v43/`、スマホ版 `…/v43sp/`
 - 旧版（v4.2）：PC 版 `…/v42/`、スマホ版 `…/v42sp/`
 - 旧版（v4.1）：`https://2026koga.github.io/2026hora-ge-mu/v41/`
@@ -11,6 +11,10 @@
 - 旧版（v3.3）：`https://2026koga.github.io/2026hora-ge-mu/v3/`
 - 旧版（v2.0）：`https://2026koga.github.io/2026hora-ge-mu/v2/`
 - 旧版（v1.0）：`https://2026koga.github.io/2026hora-ge-mu/v1/`
+
+## v4.4.2 の変更点
+- Microsoft Forms の事前入力 URL を設定（PC 版・スマホ版）。「アンケートに回答する」で、被験者 ID と測定結果（44 列の数値）が回答欄に自動で入った状態でフォームが開く。貼り付けは不要
+- タイトルの注意事項に「結果の数値はアンケートの回答欄に自動で入力され、送信すると研究者に届きます」を表示
 
 ## v4.4.1 の変更点（事前入力 URL が無くても結果を集める）
 
