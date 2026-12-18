@@ -111,3 +111,4 @@ body.is-portrait #rotate-overlay{display:flex}
 
 /* ===== v5.2：プレイ中はスコアを隠す（残り時間だけ表示） ===== */
 #score-panel.no-score .sp-score{display:none}
+#scr-title .version-tag{top:10px;bottom:auto;right:24px}

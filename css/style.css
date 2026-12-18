@@ -527,3 +527,7 @@ table.stats thead th{color:var(--accent)}
 
 /* ===== v5.2：プレイ中はスコアを隠す（残り時間だけ表示） ===== */
 #score-panel.no-score .sp-score{display:none}
+/* v5.2.1：同意を上に移したので、版の表示は右下に戻し、全体を少し詰める */
+#scr-title{gap:12px}
+#scr-title .version-tag{top:auto;bottom:6px;font-size:11px}
+#scr-title .notice{line-height:1.6}
