@@ -15,7 +15,7 @@ const TOTAL_DURATION = 300;         // v4.1：全体の制限時間（秒）。�
    CONFIG：閾値と係数（予備実験ではここを調整する）
    ========================================================= */
 const CONFIG = {
-  version: '5.2.1-sp',   // スマホ版（PC 版のデータと区別できるように）
+  version: '5.2.2-sp',   // スマホ版（PC 版のデータと区別できるように）
   // アンケート（v4.2 から Microsoft Forms）。被験者 ID の事前入力を使う場合は idEntry を設定する
   //   例：idEntry: 'entry.123456789' → 開くときに ID が自動入力される
   //   空のままなら、ID をクリップボードにコピーしてからフォームを開く
@@ -135,6 +135,7 @@ const CONFIG = {
   // v4：スコア（各ステージ 100 点満点）
   // v5.2：プレイ中はスコアを表示しない（点数を意識して反応を我慢すると、恐怖ではなく我慢の量を測ってしまうため）。結果画面では表示する
   showScoreDuringPlay: false,
+  fullscreen: true,   // スマホ版：フルスクリーンにできる端末では全画面＋横向き固定
   score: {
     s1: { completion: 50, stability: 50, spikePenalty: 5 },               // 回答の完了度 ＋ センサーの安定度
     s2: { track: 80, breath: 20, spikePenalty: 4, avgMPenalty: 20 },        // 追従維持率 ＋ 息止め − 動き

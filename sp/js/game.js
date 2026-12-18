@@ -80,6 +80,7 @@ const Game = {
   },
 
   enterFullscreen() {
+    if (!CONFIG.fullscreen) return;   // v5.2.2：タブのまま遊ぶ設定
     const el = document.documentElement;
     if (document.fullscreenElement) return;
     try {
@@ -720,7 +721,7 @@ const Game = {
     });
     document.addEventListener('visibilitychange', () => { if (document.hidden) Game.pause('hidden'); });
     window.addEventListener('blur', () => Game.pause('blur'));
-    document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) Game.pause('fullscreen'); });
+    document.addEventListener('fullscreenchange', () => { if (CONFIG.fullscreen && !document.fullscreenElement) Game.pause('fullscreen'); });
     window.addEventListener('pagehide', () => Sensors.stop());
     window.addEventListener('resize', () => Game.scaleApp());
   },
