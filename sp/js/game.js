@@ -233,9 +233,15 @@ const Game = {
     const cm = Recorder.stageMetrics(n);
     $('clear-score').innerHTML = `<div class="cs-label">SCORE</div><div class="cs-num">${cm.score}<span> / 100</span></div><div class="cs-detail">${escapeHtml(Game.scoreDetailText(n, cm.scoreDetail))}</div>`;
     $('clear-stats').innerHTML = Game.renderStageStats(Recorder.stageMetrics(n));
-    $('btn-next').hidden = !(Game.mode === 'full' && n < 3);
+    // v5.1：タイトルに戻らずに次のテストへ進める。TEST 03 のあとは、その場からアンケートへ進める
+    $('btn-next').hidden = n >= 3;
+    $('btn-next').textContent = `次のテストへ（TEST 0${n + 1}）`;
+    $('btn-clear-survey').hidden = n < 3;
+    $('btn-clear-survey').href = Recorder.surveyUrl();
     // v5.0：結果は一時保存され、タイトルの「アンケートへ」で送られることを伝える
-    $('clear-saved').textContent = `この結果（${Recorder.stageStatus(n)}）を保存しました。ステージ選択に戻り、ほかのテストを遊ぶか「アンケートへ」から回答してください。`;
+    $('clear-saved').textContent = n < 3
+      ? `この結果（${Recorder.stageStatus(n)}）を保存しました。次のテストへ進むか、ステージ選択に戻ってください。`
+      : `この結果（${Recorder.stageStatus(n)}）を保存しました。「アンケートへ」から回答してください（ステージ選択に戻ってやり直すこともできます）。`;
     Game.go('clear');
     Sound.beep(660, 0.15, 0.05);
     setTimeout(() => Sound.beep(880, 0.2, 0.05), 160);
@@ -642,15 +648,18 @@ const Game = {
     $('consent-check').addEventListener('change', syncConsent);
     syncConsent();
     // v5.0：タイトルの「アンケートへ」（本物のリンク。押した時点の最新の結果を入れて開く）
-    const ts = $('btn-title-survey');
-    ts.addEventListener('click', () => {
-      ts.href = Recorder.surveyUrl();
-      if (!Recorder.surveyPrefilled()) Game.copyId();
-      Recorder.event('survey_open', { prefilled: Recorder.surveyPrefilled(), withData: Recorder.surveySendsData(), via: 'title',
-        status: [1, 2, 3].map(n => Recorder.stageStatus(n)).join('/') });
-      Game.showSurveyNote(false, ts.href);
-      clearTimeout(Game.noteTimer);
-      Game.noteTimer = setTimeout(() => { if (Game.state === 'title') $('survey-note').hidden = true; }, 15000);
+    // v5.1：TEST 03 の結果画面の「アンケートへ」も同じ動き
+    [['btn-title-survey', 'title'], ['btn-clear-survey', 'clear']].forEach(([id, via]) => {
+      const ts = $(id);
+      ts.addEventListener('click', () => {
+        ts.href = Recorder.surveyUrl();
+        if (!Recorder.surveyPrefilled()) Game.copyId();
+        Recorder.event('survey_open', { prefilled: Recorder.surveyPrefilled(), withData: Recorder.surveySendsData(), via,
+          status: [1, 2, 3].map(n => Recorder.stageStatus(n)).join('/') });
+        Game.showSurveyNote(false, ts.href);
+        clearTimeout(Game.noteTimer);
+        Game.noteTimer = setTimeout(() => { if (Game.state === 'title' || Game.state === 'clear') $('survey-note').hidden = true; }, 15000);
+      });
     });
     document.querySelectorAll('.stage-select button[data-stage]').forEach(b => {
       b.addEventListener('click', () => Game.begin('single', Number(b.dataset.stage)));

@@ -107,3 +107,4 @@ body.is-portrait #rotate-overlay{display:flex}
 #btn-title-survey{text-decoration:none;font-size:26px;padding:14px 34px;white-space:nowrap}
 #scr-title .time-note{max-width:1180px;text-align:center}
 #clear-saved{max-width:640px;margin-top:10px;font-size:18px;line-height:1.6;color:var(--amber);text-align:center}
+#btn-clear-survey{text-decoration:none}
