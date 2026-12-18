@@ -527,6 +527,7 @@ const Game = {
     Game.lastScoreUpdate = t;
     const n = Game.stage, m = Recorder.stageMetrics(n);
     if (!m) return;
+    $('score-panel').classList.toggle('no-score', !CONFIG.showScoreDuringPlay);   // v5.2：残り時間だけ表示し、スコアは隠す
     let time;
     if (n === 1) {
       const left = Math.max(0, Math.ceil(CONFIG.stage1.questionLimitSec - Stage1.qTime));

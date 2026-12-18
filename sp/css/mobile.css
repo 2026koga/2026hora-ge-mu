@@ -108,3 +108,6 @@ body.is-portrait #rotate-overlay{display:flex}
 #scr-title .time-note{max-width:1180px;text-align:center}
 #clear-saved{max-width:640px;margin-top:10px;font-size:18px;line-height:1.6;color:var(--amber);text-align:center}
 #btn-clear-survey{text-decoration:none}
+
+/* ===== v5.2：プレイ中はスコアを隠す（残り時間だけ表示） ===== */
+#score-panel.no-score .sp-score{display:none}
